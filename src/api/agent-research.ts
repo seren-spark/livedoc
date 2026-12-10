@@ -6,6 +6,7 @@ export interface ResearchBrief {
   constraints: string[];
   unknowns: string[];
   preferred_sources: string[];
+  report_format?: 'comparison' | 'overview' | 'checklist' | 'custom';
   questions: { id: string; text: string; section_ids: string[] }[];
   sections: { id: string; title: string; question_ids: string[] }[];
 }

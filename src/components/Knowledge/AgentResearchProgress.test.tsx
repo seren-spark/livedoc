@@ -40,6 +40,7 @@ describe('research writing progress', () => {
           goal: '<img src=x>',
           audience: '',
           deliverable: '文章',
+          report_format: 'comparison',
           constraints: [],
           unknowns: [],
           preferred_sources: [],
@@ -50,6 +51,7 @@ describe('research writing progress', () => {
     );
     expect(html).toContain('已搜索 3/3 次');
     expect(html).toContain('连续两次没有新增证据');
+    expect(html).toContain('报告结构：对比报告');
     expect(html).toContain('&lt;img src=x&gt;');
     expect(html).not.toContain('<img');
   });

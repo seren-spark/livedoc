@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   Alert,
   Button,
@@ -241,27 +241,37 @@ export default function AgentSkillPicker({
                   {selection.skill.name} · 版本 {selection.skill.revision}
                 </strong>
                 <p>{selection.skill.description}</p>
-                {selection.skill.parameters.map((parameter) => (
-                  <label key={parameter.name}>
-                    {parameter.label}
-                    {parameter.required && '（必填）'}
-                    <Input
-                      aria-label={parameter.label}
-                      aria-required={parameter.required}
-                      disabled={disabled || loading}
-                      value={selection.inputs[parameter.name] ?? ''}
-                      onChange={(event) =>
-                        onChange({
-                          ...selection,
-                          inputs: {
-                            ...selection.inputs,
-                            [parameter.name]: event.target.value,
-                          },
-                        })
-                      }
-                    />
-                  </label>
-                ))}
+                {selection.skill.parameters.map((parameter) => {
+                  const control = {
+                    'aria-label': parameter.label,
+                    'aria-required': parameter.required,
+                    disabled: disabled || loading,
+                    value: selection.inputs[parameter.name] ?? '',
+                    onChange: (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+                      onChange({
+                        ...selection,
+                        inputs: { ...selection.inputs, [parameter.name]: event.target.value },
+                      }),
+                  };
+                  return (
+                    <label key={parameter.name}>
+                      {parameter.label}
+                      {parameter.required && '（必填）'}
+                      {parameter.options ? (
+                        <select {...control}>
+                          <option value="" disabled={parameter.required}>
+                            {selection.skill.workflow === 'research_writing' && parameter.name === 'report_format'
+                              ? '自动选择'
+                              : '请选择'}
+                          </option>
+                          {parameter.options.map((option) => (
+                            <option key={option.value} value={option.value}>{option.label}</option>
+                          ))}
+                        </select>
+                      ) : <Input {...control} />}
+                    </label>
+                  );
+                })}
                 <details>
                   <summary>执行步骤与验收条件</summary>
                   <ol>

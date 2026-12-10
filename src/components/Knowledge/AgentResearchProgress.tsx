@@ -26,6 +26,12 @@ const labels = {
   missing: '缺少资料或内容',
   conflicted: '存在冲突',
 };
+const reportFormats: Record<NonNullable<ResearchBrief['report_format']>, string> = {
+  comparison: '对比报告',
+  overview: '调研综述',
+  checklist: '清单报告',
+  custom: '按要求组织',
+};
 export default function AgentResearchProgress({
   runId,
   brief: suppliedBrief,
@@ -122,6 +128,7 @@ export default function AgentResearchProgress({
         {brief && (
           <>
             <h4>{brief.goal}</h4>
+            {brief.report_format && <p>报告结构：{reportFormats[brief.report_format]}</p>}
             <p>
               {brief.audience && `读者：${brief.audience} · `}
               {brief.deliverable}

@@ -136,6 +136,29 @@ afterEach(async () => {
 });
 
 describe('writing skill selection and management', () => {
+  it('offers automatic and explicit report structure selections from the skill definition', async () => {
+    const onChange = vi.fn();
+    const selected: SkillSelection = {
+      skill: { ...skill, workflow: 'research_writing', parameters: [
+        { name: 'report_format', label: '报告结构', required: false, options: [
+          { value: 'comparison', label: '对比报告' },
+          { value: 'overview', label: '调研综述' },
+          { value: 'checklist', label: '清单报告' },
+        ] },
+      ] },
+      inputs: {},
+    };
+    await render({ selection: selected, onChange });
+    const select = container.querySelector<HTMLSelectElement>('select[aria-label="报告结构"]')!;
+    expect([...select.options].map(option => option.text)).toEqual(['自动选择', '对比报告', '调研综述', '清单报告']);
+    expect(select.value).toBe('');
+    await act(async () => {
+      select.value = 'comparison';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(onChange).toHaveBeenCalledWith({ ...selected, inputs: { report_format: 'comparison' } });
+  });
+
   it('loads only metadata when opened and chooses only after a click', async () => {
     await render({ open: false });
     expect(api.listWritingSkills).not.toHaveBeenCalled();
