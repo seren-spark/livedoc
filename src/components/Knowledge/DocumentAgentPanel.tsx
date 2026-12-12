@@ -35,6 +35,8 @@ import AgentResearchProgress, {
   type ResearchProgress,
 } from './AgentResearchProgress';
 import type { ResearchBrief, ResearchCoverage } from '@/api/agent-research';
+import { registerSavedResearchReport, type ResearchRevision } from '@/api/research-report-revision';
+import SavedResearchRevision from './SavedResearchRevision';
 import AgentPlanEditor from './AgentPlanEditor';
 import AgentAnswerFeedback from './AgentAnswerFeedback';
 import AgentVerificationProgress from './AgentVerificationProgress';
@@ -115,6 +117,8 @@ interface Props {
   open: boolean;
   onClose: () => void;
   onRequireLogin: (callback: () => void) => void;
+  canReviseSavedReport?: boolean;
+  onAdoptResearchRevision?: (candidate: ResearchRevision) => Promise<void>;
 }
 interface Attachment {
   reference: ReferenceInput;
@@ -176,6 +180,8 @@ export default function DocumentAgentPanel({
   open,
   onClose,
   onRequireLogin,
+  canReviseSavedReport,
+  onAdoptResearchRevision,
 }: Props) {
   const { isLoggedIn } = useAuth();
   const panelSize = useAgentPanelSize();
@@ -1194,6 +1200,11 @@ export default function DocumentAgentPanel({
           index_now: false,
         });
       }
+      if (turn.researchEnabled && turn.runId) {
+        await registerSavedResearchReport(doc.doc_id, turn.runId).catch(() => {
+          message.warning('报告已保存，暂时无法关联缺口记录。重新打开报告可重试。');
+        });
+      }
       if (result.category_id) {
         try {
           const tree = await getCategoryTree();
@@ -1547,6 +1558,19 @@ export default function DocumentAgentPanel({
           )}
           {capabilityError && (
             <Alert type="warning" message={capabilityError} />
+          )}
+          {open && isLoggedIn && capabilities?.graph_enabled && identity.kind === 'knowledge' && onAdoptResearchRevision && (
+            <SavedResearchRevision
+              key={identity.doc_id}
+              docId={identity.doc_id}
+              version={identity.persisted_version}
+              sources={attachments.flatMap(({ reference, status }) =>
+                status === 'ready' && reference.kind === 'document' && reference.doc_id && reference.doc_id !== identity.doc_id
+                  ? [{ id: reference.doc_id, title: reference.title }]
+                  : [])}
+              disabled={!canReviseSavedReport || busy || pending}
+              onAdopt={onAdoptResearchRevision}
+            />
           )}
           {!turns.length && (
             <div className="agent-empty">

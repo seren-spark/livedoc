@@ -13,6 +13,7 @@ import {
   type DocumentRecord, // 文档记录类型
   type TipTapDocument, // TipTap 文档结构类型
 } from '@/api/rag';
+import { adoptResearchRevision, type ResearchRevision } from '@/api/research-report-revision';
 import {
   collectAssetIds, // 收集文档中所有资源 ID
   editorHtmlToMarkdown, // 将编辑器 HTML 转换为 Markdown
@@ -79,6 +80,12 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
   const blobUrls = useRef<AssetBlobMap>(new Map()); // 内联图片 Blob URL 映射(用于预览和清理)
   const saveInFlight = useRef(false); // 防止保存按钮重复点击
   const expectedVersion = useRef<number | null>(null); // 乐观锁版本号(更新时必须传给后端)
+  const activeDocument = useRef<string | undefined>(docId);
+
+  useEffect(() => {
+    activeDocument.current = docId;
+    return () => { activeDocument.current = undefined; };
+  }, [docId]);
 
   // ==================== 默认值计算(新建文档时使用) ====================
   const defaults = useMemo(() => {
@@ -623,6 +630,41 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
     navigate('/knowledge');
   }, [navigate, saveState]);
 
+  const applyResearchRevision = async (candidate: ResearchRevision) => {
+    if (!docId || !editor || saveState !== 'saved' || saveInFlight.current ||
+      expectedVersion.current !== candidate.document_version)
+      throw new Error('请先保存文档，再生成当前版本的修订。');
+    const before = editor.state.doc;
+    const editable = editor.isEditable;
+    saveInFlight.current = true;
+    editor.setEditable(false, false);
+    setSaveState('saving');
+    try {
+      const patch = await adoptResearchRevision(docId, candidate.revision_id);
+      if (editor.isDestroyed || activeDocument.current !== docId) return;
+      const hydrated = await hydrateEditorContent(patch.editor_content, fetchDocumentAssetBlob, blobUrls.current);
+      if (editor.isDestroyed || activeDocument.current !== docId) return;
+      if (editor.state.doc !== before) {
+        setSaveState('dirty');
+        throw new Error('修订已保存到服务器。请先保留本地修改，再重新打开报告核对。');
+      }
+      hydrating.current = true;
+      editor.commands.setContent(hydrated, { emitUpdate: false });
+      expectedVersion.current = patch.document_version;
+      setDocumentRecord(record => record?.doc_id === docId ? { ...record, ...patch, index_status: 'pending' } : record);
+      clearRecoveryDraft(docId);
+      setSaveState(state => state === 'saving' ? 'saved' : state);
+      message.success('局部修订已采纳并保存');
+    } catch (error) {
+      if (activeDocument.current === docId) setSaveState(state => state === 'saving' ? 'saved' : state);
+      throw error;
+    } finally {
+      hydrating.current = false;
+      saveInFlight.current = false;
+      if (!editor.isDestroyed) editor.setEditable(editable, false);
+    }
+  };
+
   // ==================== 状态文本映射 ====================
   const statusText = {
     idle: '保存成功',
@@ -644,6 +686,7 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
     importRecord, // 导入记录
     saveToKnowledge: () => save(true), // 保存到知识库(确认导入)
     saveDraft: () => save(false), // 保存草稿(不确认导入)
+    applyResearchRevision,
     leave, // 离开页面
   };
 }

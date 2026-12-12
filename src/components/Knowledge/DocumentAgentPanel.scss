@@ -859,3 +859,20 @@
     overflow: auto;
   }
 }
+.saved-research-revision {
+  margin: 12px 14px;
+  padding: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+
+  h3 { margin: 0 0 8px; }
+  ul { margin: 0; padding-inline-start: 18px; }
+  li + li { margin-top: 10px; }
+  p { margin: 4px 0 8px; }
+}
+
+.saved-research-preview {
+  h4 { margin-block: 14px 4px; }
+  blockquote { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ant-space { margin-top: 16px; }
+}

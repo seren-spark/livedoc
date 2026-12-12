@@ -548,6 +548,8 @@ const TiptapEditor = () => {
         open={ragChatOpen}
         onClose={() => setRagChatOpen(false)}
         onRequireLogin={requireAuth}
+        canReviseSavedReport={knowledgeSession.saveState === 'saved'}
+        onAdoptResearchRevision={knowledgeSession.applyResearchRevision}
       />
       {!knowledgeSession.isKnowledgeMode && (
         <ArticlePublishPanel
