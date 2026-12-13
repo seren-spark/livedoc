@@ -271,7 +271,9 @@ Supervisor 校验依赖并调度 Worker：Reader 读取资料，Researcher 检�
 | [Agent 结果校验](https://github.com/seren-spark/livedoc_server_nest/blob/main/src/ai/document-agent.validation.ts)        | 计划无环检查、模式约束、引用、Markdown 与修改范围校验  |
 | [LLM 适配](https://github.com/seren-spark/livedoc_server_nest/blob/main/src/ai/llm.service.ts)                            | 角色模型选择、Function Calling 与思考参数              |
 | [可恢复任务](https://github.com/seren-spark/livedoc_server_nest/tree/main/src/ai/graph)                                   | LangGraph 工作流、MySQL 检查点与任务控制               |
-| [DocumentAgentPanel](src/components/Knowledge/DocumentAgentPanel.tsx)                                                     | 发送快照、展示进度、引用预览、候选采纳、取消与刷新恢复 |
+| [DocumentAgentPanel](src/components/Knowledge/DocumentAgentPanel.tsx) · [改造记录](https://github.com/seren-spark/livedoc_server_nest/blob/main/docs/agent-architecture-refactor.md) | 文档助手入口、发送前检查与候选采纳 |
+| [运行控制](src/components/Knowledge/useAgentRun.tsx) · [恢复](src/components/Knowledge/useAgentRecovery.ts) · [事件状态更新](src/components/Knowledge/agent-turn.ts) | 发送、暂停、续订与逐条更新消息 |
+| [输入区](src/components/Knowledge/AgentComposer.tsx) · [回复区](src/components/Knowledge/AgentReply.tsx) · [资料](src/components/Knowledge/useAgentMaterials.tsx) · [引用](src/components/Knowledge/useAgentCitations.tsx) | 选择资料、预览结果与定位原文 |
 | [进度卡](src/components/Knowledge/AgentActivityTimeline.tsx) · [事件处理](src/components/Knowledge/agent-activity.ts) | 展示模型等待、步骤状态和逐轮补查结果 |
 | [AgentPlanEditor](src/components/Knowledge/AgentPlanEditor.tsx)                                                           | 用户编辑目标、章节、要求与步骤                         |
 | [编辑器事务](src/lib/document-agent-editor.ts)                                                                            | 快照、Decoration、位置映射、冲突检测与事务采纳         |
@@ -499,7 +501,7 @@ src/
 │   ├── workspace.ts               # 分类、模板与回收站
 │   └── articles.ts                # 文章草稿、发布与互动
 ├── components/Knowledge/
-│   ├── DocumentAgentPanel.tsx     # 文档助手、参考资料与结果预览
+│   ├── DocumentAgentPanel.tsx     # 文档助手入口与候选采纳
 │   ├── AgentPlanEditor.tsx        # 写作计划编辑
 │   ├── AgentMarkdown.tsx          # 表格、高亮与引用渲染
 │   └── WorkspaceNavigation.tsx    # 个人分类、模板与回收站入口
