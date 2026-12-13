@@ -40,6 +40,8 @@ import SavedResearchRevision from './SavedResearchRevision';
 import AgentPlanEditor from './AgentPlanEditor';
 import AgentAnswerFeedback from './AgentAnswerFeedback';
 import AgentVerificationProgress from './AgentVerificationProgress';
+import AgentActivityTimeline from './AgentActivityTimeline';
+import { updateAgentActivity, type AgentActivity } from './agent-activity';
 import AgentSkillPicker, { AgentSkillSuggestions } from './AgentSkillPicker';
 import AgentPreferencesDrawer from './AgentPreferencesDrawer';
 import {
@@ -135,14 +137,13 @@ interface Turn {
   runId?: string;
   graph?: GraphRun;
   connection?: string;
-  route?: string;
   steps: Record<string, { description: string; status: string }>;
+  activity?: AgentActivity[];
   preview: string;
   result?: AgentResult;
   citations: AgentCitation[];
   readCitations: AgentCitation[];
   error?: string;
-  reflection?: string;
   verification?: AgentVerification;
   researchEnabled?: boolean;
   researchBrief?: ResearchBrief;
@@ -151,7 +152,6 @@ interface Turn {
   researchSections?: Record<string, { title: string; status: string }>;
   replanning?: AgentReplanning;
   skillSuggestions?: WritingSkillSummary[];
-  contextProgress?: string;
   createdId?: string;
   documentRejected?: boolean;
   answerFeedback?: 'helpful' | 'incorrect';
@@ -220,6 +220,7 @@ export default function DocumentAgentPanel({
   const revision = useRef(0);
   const activeTurn = useRef<string | null>(null);
   const generation = useRef(0);
+  const eventCursor = useRef(new Map<string, number>());
   const identityRef = useRef(identity);
   identityRef.current = identity;
   const scroll = useRef<HTMLDivElement>(null);
@@ -281,6 +282,8 @@ export default function DocumentAgentPanel({
       )
         return;
       const d = event.data;
+      if (Number.isSafeInteger(d.seq) && d.seq > (eventCursor.current.get(d.run_id) ?? 0))
+        eventCursor.current.set(d.run_id, d.seq);
       if (event.event === 'preferences_updated') {
         setPreferencesRefresh((value) => value + 1);
         setPreferencesUpdated(true);
@@ -313,7 +316,10 @@ export default function DocumentAgentPanel({
       setTurns((items) =>
         items.map((turn) => {
           if (turn.id !== id) return turn;
-          let patch: Partial<Turn> = { runId: d.run_id };
+          let patch: Partial<Turn> = {
+            runId: d.run_id,
+            activity: updateAgentActivity(turn.activity ?? [], event, toolLabel),
+          };
           if (event.event === 'graph_state') {
             const state = d as unknown as GraphRun;
             const waiting = state.waiting?.value;
@@ -348,8 +354,7 @@ export default function DocumentAgentPanel({
           if (event.event === 'route')
             patch = {
               ...patch,
-              route: d.strategy === 'react' ? '直接执行' : '分步执行',
-              status: turn.graph ? 'running' : 'executing',
+              status: turn.graph?.status ?? 'executing',
             };
           if (event.event === 'step')
             patch = {
@@ -361,7 +366,7 @@ export default function DocumentAgentPanel({
                   status: d.status,
                 },
               },
-              status: turn.graph ? 'running' : 'executing',
+              status: turn.graph?.status ?? 'executing',
             };
           if (event.event === 'tool_start')
             patch = {
@@ -391,16 +396,7 @@ export default function DocumentAgentPanel({
           if (event.event === 'reflection')
             patch = {
               ...patch,
-              status: turn.graph ? 'running' : 'reflecting',
-              reflection: (
-                {
-                  checking: '正在检查',
-                  repairing: '正在修正',
-                  passed: '自检通过',
-                  revised: '已修正',
-                  incomplete: '自检未完成',
-                } as any
-              )[d.status],
+              status: turn.graph?.status ?? 'reflecting',
             };
           if (event.event === 'verification')
             patch = {
@@ -435,10 +431,6 @@ export default function DocumentAgentPanel({
             };
           if (event.event === 'skill_suggestions')
             patch = { ...patch, skillSuggestions: d.skills ?? [] };
-          if (event.event === 'context_compacted')
-            patch = { ...patch, contextProgress: '已压缩资料，原文可按需取回' };
-          if (event.event === 'context_retrieved')
-            patch = { ...patch, contextProgress: '已取回原证据片段' };
           if (event.event === 'replanning') {
             const replanning = d as unknown as AgentReplanning;
             const steps = { ...turn.steps };
@@ -741,6 +733,7 @@ export default function DocumentAgentPanel({
         restoredRun.current = run.run_id;
         activeTurn.current = run.run_id;
         controller.current = abort;
+        eventCursor.current.set(run.run_id, 0);
         setBusy(['queued', 'running'].includes(run.status));
         setTurns([
           {
@@ -1103,7 +1096,7 @@ export default function DocumentAgentPanel({
         local.wire.json,
         handleAgentEvent(turn.id, token, local),
         abort.signal,
-        run.last_seq,
+        eventCursor.current.get(turn.runId) ?? 0,
       );
     } catch (error: any) {
       if (!abort.signal.aborted)
@@ -1608,45 +1601,33 @@ export default function DocumentAgentPanel({
                   {turn.target === 'new_document' ? '独立文稿' : '当前文档'}
                 </small>
               </div>
-              <div className="agent-status">
-                <Tag
-                  color={
-                    turn.status === 'failed'
-                      ? 'red'
-                      : turn.status === 'awaiting_review'
-                        ? 'gold'
-                        : 'green'
-                  }
-                >
-                  {labels[turn.status] ?? turn.status}
-                </Tag>
-                <span>{turn.route}</span>
-                {turn.reflection && <span>{turn.reflection}</span>}
-                {turn.contextProgress && <span>{turn.contextProgress}</span>}
-              </div>
-              <AgentVerificationProgress
-                verification={turn.verification}
-                replanning={turn.replanning}
-                steps={turn.steps}
-                waiting={turn.graph?.waiting}
-              />
-              {turn.researchEnabled && turn.runId && (
-                <AgentResearchProgress
-                  runId={turn.runId}
-                  brief={turn.researchBrief}
-                  coverage={turn.researchCoverage}
-                  progress={turn.researchProgress}
-                  result={turn.result}
-                  sections={turn.researchSections}
-                  citations={[...turn.readCitations, ...turn.citations]}
-                  taskLabels={Object.fromEntries(
-                    Object.entries(turn.steps).map(([id, step]) => [
-                      id,
-                      step.description,
-                    ]),
-                  )}
+              <AgentActivityTimeline
+                rows={turn.activity ?? []}
+                status={turn.status}
+                statusLabel={turn.status === 'awaiting_review' && turn.result?.kind === 'plan'
+                  ? '等待确认计划' : labels[turn.status] ?? turn.status}
+                reconnecting={Boolean(turn.connection)}
+                questions={Object.fromEntries(turn.researchBrief?.questions.map(q => [q.id, q.text]) ?? [])}
+              >
+                <AgentVerificationProgress
+                  verification={turn.verification}
+                  replanning={turn.replanning}
+                  steps={turn.steps}
+                  waiting={turn.graph?.waiting}
                 />
-              )}
+                {turn.researchEnabled && turn.runId && (
+                  <AgentResearchProgress
+                    runId={turn.runId}
+                    brief={turn.researchBrief}
+                    coverage={turn.researchCoverage}
+                    progress={turn.researchProgress}
+                    result={turn.result}
+                    sections={turn.researchSections}
+                    citations={[...turn.readCitations, ...turn.citations]}
+                    taskLabels={Object.fromEntries(Object.entries(turn.steps).map(([id, step]) => [id, step.description]))}
+                  />
+                )}
+              </AgentActivityTimeline>
               {capabilities?.skills_enabled === true &&
                 isLoggedIn &&
                 turn.skillSuggestions && (
@@ -1707,34 +1688,6 @@ export default function DocumentAgentPanel({
                     )}
                   {turn.connection && <span>{turn.connection}</span>}
                 </Space>
-              )}
-              {!!Object.keys(turn.steps).length && (
-                <details className="agent-steps">
-                  <summary>
-                    执行步骤 ·{' '}
-                    {
-                      Object.values(turn.steps).filter(
-                        (s) => s.status === 'done',
-                      ).length
-                    }
-                    /{Object.keys(turn.steps).length}
-                  </summary>
-                  {Object.entries(turn.steps).map(([id, step]) => (
-                    <div key={id}>
-                      <span className={step.status}>
-                        {step.status === 'done'
-                          ? '✓'
-                          : step.status === 'failed'
-                            ? '×'
-                            : step.status === 'invalidated'
-                              ? '↻'
-                              : '◌'}
-                      </span>
-                      {step.description}
-                      {step.status === 'invalidated' && '（待重新执行）'}
-                    </div>
-                  ))}
-                </details>
               )}
               {turn.error && <Alert type="error" message={turn.error} />}
               {turn.result?.kind === 'plan' && (

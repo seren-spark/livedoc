@@ -23,6 +23,7 @@ LiveDoc 是面向个人知识管理与创作的智能文档工作台，支持资
 | 独立文稿   | 生成新文稿，保存私有草稿或下载 Markdown                    |
 | 报告修订   | 追加知识库资料，核验引用后采纳缺口段落的修订               |
 | 结果恢复   | 校验正文与来源后恢复已完成结果、待处理建议及反馈           |
+| 执行进度   | 实时查看当前步骤与等待时长，展开研究时间线回看每轮补查     |
 | 文章发布   | 草稿、发布、撤回，以及评论、回复、点赞与收藏               |
 | 检索观测   | 索引状态、检索延迟、无依据率与采纳率                       |
 
@@ -62,6 +63,10 @@ LiveDoc 是面向个人知识管理与创作的智能文档工作台，支持资
 | Agent · 编写 | 润色、补充、重组或生成文稿   | 预览修改后采纳       |
 
 通过工具栏「AI 助手」或 `Ctrl / Cmd + Shift + K` 打开侧栏。支持知识文档及 PDF、DOCX、TXT、Markdown 附件；附件仅用于当前任务，不自动入库。
+
+**查看执行进度**　用 Ask、Plan 或 Agent 发送请求后，回复上方会展开进度卡。等待模型时可以看到当前阶段和已等待的秒数。回复结束后，点击「查看执行过程」回看。进度来自实际执行事件，仅展示任务状态和证据统计。
+
+在 Graph v2 中选择「研究型写作」。如果触发补查，展开时间线可以看到补查原因、搜索次数、是否找到新证据及停止原因。启用定向补查后，还可以逐项查看对应的必答问题。[进度卡与补查时间线验收记录](https://github.com/seren-spark/livedoc_server_nest/blob/main/docs/research-supplement-visibility-change.md)
 
 修改基于发送时的正文快照，手动改动目标内容会触发冲突提示。刷新后可恢复最近结果，采纳前会重查正文、资料权限与版本。默认路径不续跑未完成任务；启用可恢复任务后的行为见[执行状态、取消与预算](#7-执行状态取消与预算)。
 
@@ -249,7 +254,7 @@ Supervisor 校验依赖并调度 Worker：Reader 读取资料，Researcher 检�
 
 预算、超时与模型通过后端 `AGENT_*` 配置；单 API 默认最多并发 6 个任务。默认路径不续跑未完成任务，数据库降级为内存后无法跨重启恢复。
 
-设置 `AGENT_GRAPH_ENABLED=true` 并使用 MySQL 后，可启用 **LangGraph 可恢复任务**：通过 `/ai/agent/runs` 创建任务、订阅事件、暂停与恢复，检查点保存到 MySQL，订阅断开后任务仍可在后台运行。新版路径还支持证据核验与研究写作流程；具体能力按服务端配置开放。
+后端使用 MySQL、完成迁移并设置 `AGENT_GRAPH_ENABLED=true` 后，可以创建、暂停和恢复 **LangGraph 可恢复任务**。断开订阅后任务仍可在后台运行，重连会补读断开期间的事件，刷新后可重建时间线。Graph v2 支持证据核验和研究写作。后端的 `AGENT_RESEARCH_RECOVERY_V2=true` 为新研究任务启用定向补查，基础进度卡无需开启此选项。
 
 ### 8. 关键源码
 
@@ -263,6 +268,7 @@ Supervisor 校验依赖并调度 Worker：Reader 读取资料，Researcher 检�
 | [LLM 适配](https://github.com/seren-spark/livedoc_server_nest/blob/main/src/ai/llm.service.ts)                            | 角色模型选择、Function Calling 与思考参数              |
 | [可恢复任务](https://github.com/seren-spark/livedoc_server_nest/tree/main/src/ai/graph)                                   | LangGraph 工作流、MySQL 检查点与任务控制               |
 | [DocumentAgentPanel](src/components/Knowledge/DocumentAgentPanel.tsx)                                                     | 发送快照、展示进度、引用预览、候选采纳、取消与刷新恢复 |
+| [进度卡](src/components/Knowledge/AgentActivityTimeline.tsx) · [事件处理](src/components/Knowledge/agent-activity.ts) | 展示模型等待、步骤状态和逐轮补查结果 |
 | [AgentPlanEditor](src/components/Knowledge/AgentPlanEditor.tsx)                                                           | 用户编辑目标、章节、要求与步骤                         |
 | [编辑器事务](src/lib/document-agent-editor.ts)                                                                            | 快照、Decoration、位置映射、冲突检测与事务采纳         |
 | [Agent 请求客户端](src/api/document-agent.ts)                                                                             | 事件解析、顺序校验、终态检查及结果恢复接口             |
