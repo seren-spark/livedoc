@@ -13,12 +13,14 @@ import {
   type DocumentRecord, // 文档记录类型
   type TipTapDocument, // TipTap 文档结构类型
 } from '@/api/rag';
+import { articleAccountKey } from '@/api/articles';
 import { adoptResearchRevision, type ResearchRevision } from '@/api/research-report-revision';
 import {
   collectAssetIds, // 收集文档中所有资源 ID
   editorHtmlToMarkdown, // 将编辑器 HTML 转换为 Markdown
   hydrateEditorContent, // 填充编辑器内容(替换资源 URL 为 Blob URL)
   hydrateMarkdownAssets, // 填充 Markdown 中的资源引用
+  stabilizeEditorContent,
   persistInlineImages, // 持久化内联图片(上传到服务器)
   revokeAssetBlobs, // 释放 Blob URL(防止内存泄漏)
   type AssetBlobMap, // 资源 ID 到 Blob URL 的映射
@@ -80,12 +82,63 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
   const blobUrls = useRef<AssetBlobMap>(new Map()); // 内联图片 Blob URL 映射(用于预览和清理)
   const saveInFlight = useRef(false); // 防止保存按钮重复点击
   const expectedVersion = useRef<number | null>(null); // 乐观锁版本号(更新时必须传给后端)
+  // Changes within a save and navigation to another editor are independent races.
+  const revision = useRef(0);
+  const session = useRef(0);
+  const pendingSave = useRef(false);
+  const savingRevision = useRef(0);
+  const latestTitle = useRef(title);
+  const account = useRef<string | null>(null);
+  const recoveryId = (id: string) => account.current ? JSON.stringify([account.current, id]) : null;
+  const draftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const unsaved = useRef(false);
+  const recoveredVersion = useRef<number | null>(null);
   const activeDocument = useRef<string | undefined>(docId);
 
   useEffect(() => {
+    session.current++;
+    revision.current = 0;
+    pendingSave.current = false;
+    saveInFlight.current = false;
+    unsaved.current = false;
+    recoveredVersion.current = null;
+    account.current = null;
     activeDocument.current = docId;
-    return () => { activeDocument.current = undefined; };
-  }, [docId]);
+    return () => { session.current++; activeDocument.current = undefined; };
+  }, [docId, importId, isKnowledgeMode, editor, templateId]);
+
+  const flushDraft = useCallback((id = docId) => {
+    clearTimeout(draftTimer.current);
+    if (!id || !unsaved.current || !editor || editor.isDestroyed) return;
+    const key = recoveryId(id);
+    if (!key) return;
+    const stable = stabilizeEditorContent(editor.getJSON() as TipTapDocument, blobUrls.current);
+    writeRecoveryDraft(key, {
+      title: latestTitle.current,
+      markdown: editorHtmlToMarkdown(editor.getHTML(), blobUrls.current),
+      editorContent: stable,
+      assetIds: collectAssetIds(stable, blobUrls.current),
+      baseVersion: recoveredVersion.current ?? expectedVersion.current ?? 0,
+    });
+  }, [editor, docId]);
+
+  const markEdited = useCallback(() => {
+    if (!isKnowledgeMode || hydrating.current) return;
+    revision.current++;
+    unsaved.current = true;
+    setSaveState('dirty');
+    clearTimeout(draftTimer.current);
+    if (docId) draftTimer.current = setTimeout(flushDraft, 500);
+  }, [docId, flushDraft, isKnowledgeMode]);
+
+  useEffect(() => {
+    const persist = () => flushDraft();
+    window.addEventListener('pagehide', persist);
+    return () => {
+      window.removeEventListener('pagehide', persist);
+      persist();
+    };
+  }, [flushDraft]);
 
   // ==================== 默认值计算(新建文档时使用) ====================
   const defaults = useMemo(() => {
@@ -112,11 +165,11 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
   // ==================== 标题更新(触发 dirty 状态) ====================
   const setTitle = useCallback(
     (value: string) => {
-      setTitleState(value); // 更新标题状态
-      // 知识库模式且非填充期间,标记为 dirty(有未保存修改)
-      if (isKnowledgeMode && !hydrating.current) setSaveState('dirty');
+      latestTitle.current = value;
+      setTitleState(value);
+      markEdited();
     },
-    [isKnowledgeMode],
+    [markEdited],
   );
 
   // ==================== 文档加载核心逻辑 ====================
@@ -124,7 +177,11 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
     // 非知识库模式或编辑器未初始化时跳过
     if (!editor || !isKnowledgeMode) return;
 
-    let canceled = false; // 取消标志(用于异步清理)
+    let canceled = false;
+    const loadTitle = (value: string) => {
+      latestTitle.current = value;
+      setTitleState(value);
+    };
 
     const load = async () => {
       // 是否保留本地修改(dirty 或 error 状态时不清空)
@@ -136,6 +193,10 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
       setSaveState('loading');
 
       try {
+        const owner = await articleAccountKey().catch(() => null);
+        if (canceled) return;
+        account.current = owner;
+        if (!owner) message.warning('暂时无法确认草稿所属账号，本次编辑请及时保存到服务器');
         // ========== 分支 1: 已有文档(docId 存在) ==========
         if (docId) {
           // 1. 从服务端读取最新可访问版本
@@ -149,19 +210,19 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
           expectedVersion.current = record.document_version;
 
           // 4. 尝试恢复浏览器本地草稿(防止浏览器崩溃导致数据丢失)
-          const recovery = readRecoveryDraft(docId);
+          const key = recoveryId(docId);
+          const recovery = key ? readRecoveryDraft(key) : null;
 
           // 本地草稿的正文和服务器当前正文不一样时,恢复草稿
-          if (recovery && recovery.markdown !== record.content) {
-            setTitleState(recovery.title); // 恢复标题
+          if (recovery && (recovery.title !== record.title || recovery.markdown !== record.content ||
+            (record.editor_content && !sameEditorContent(recovery.editorContent, record.editor_content)))) {
+            if (recovery.baseVersion !== record.document_version) recoveredVersion.current = recovery.baseVersion;
+            unsaved.current = true;
+            loadTitle(recovery.title); // 恢复标题
             // 填充编辑器内容(将资源 URL 替换为 Blob URL)
-            editor.commands.setContent(
-              await hydrateEditorContent(
-                recovery.editorContent,
-                fetchDocumentAssetBlob,
-                blobUrls.current,
-              ),
-            );
+            const hydrated = await hydrateEditorContent(recovery.editorContent, fetchDocumentAssetBlob, blobUrls.current);
+            if (canceled) return;
+            editor.commands.setContent(hydrated);
             setSaveState('dirty'); // 标记为有未保存修改
             message.warning(
               // 版本一致:已恢复未保存修改
@@ -174,21 +235,17 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
           }
 
           // 5. 清除恢复草稿(内容一致或不存在)
-          clearRecoveryDraft(docId);
+          if (key) clearRecoveryDraft(key);
 
           // 6. 设置标题
-          setTitleState(record.title);
+          loadTitle(record.title);
 
           // 7. 填充编辑器内容
           if (record.editor_content) {
             // 优先恢复 TipTap JSON 结构化内容
-            editor.commands.setContent(
-              await hydrateEditorContent(
-                record.editor_content,
-                fetchDocumentAssetBlob,
-                blobUrls.current,
-              ),
-            );
+            const hydrated = await hydrateEditorContent(record.editor_content, fetchDocumentAssetBlob, blobUrls.current);
+            if (canceled) return;
+            editor.commands.setContent(hydrated);
           } else {
             // 降级:解析 Markdown
             const markdown = await hydrateMarkdownAssets(
@@ -196,6 +253,7 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
               fetchDocumentAssetBlob,
               blobUrls.current,
             );
+            if (canceled) return;
             editor.commands.setContent(markdown, { contentType: 'markdown' });
           }
 
@@ -232,17 +290,13 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
 
           // 3. 导入未确认,填充编辑器内容
           setImportRecord(record);
-          setTitleState(record.title);
+          loadTitle(record.title);
 
           if (record.editor_content) {
             // 优先恢复 TipTap JSON
-            editor.commands.setContent(
-              await hydrateEditorContent(
-                record.editor_content,
-                fetchDocumentAssetBlob,
-                blobUrls.current,
-              ),
-            );
+            const hydrated = await hydrateEditorContent(record.editor_content, fetchDocumentAssetBlob, blobUrls.current);
+            if (canceled) return;
+            editor.commands.setContent(hydrated);
           } else {
             // 降级:解析 parsed_content
             const markdown = await hydrateMarkdownAssets(
@@ -250,6 +304,7 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
               fetchDocumentAssetBlob,
               blobUrls.current,
             );
+            if (canceled) return;
             editor.commands.setContent(markdown, { contentType: 'markdown' });
           }
         }
@@ -259,13 +314,14 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
           expectedVersion.current = null;
           setDocumentRecord(null);
           setImportRecord(null);
-          setTitleState('');
+          loadTitle('');
           editor.commands.clearContent();
           if(templateId) {
             const template=(await getTemplates()).find(t=>t.template_id===templateId);
+            if (canceled) return;
             if(!template) throw new Error('模板不存在');
             editor.commands.setContent(template.markdown,{contentType:'markdown'});
-            setTitleState(template.name);
+            loadTitle(template.name);
           }
         }
 
@@ -279,7 +335,7 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
         }
       } finally {
         // 结束填充状态
-        hydrating.current = false;
+        if (!canceled) hydrating.current = false;
       }
     };
 
@@ -295,22 +351,19 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
   useEffect(() => {
     if (!editor || !isKnowledgeMode) return;
 
-    const onUpdate = () => {
-      // 非填充期间才标记为 dirty,防止误触发
-      if (!hydrating.current) setSaveState('dirty');
-    };
+    const onUpdate = markEdited;
 
     editor.on('update', onUpdate); // 监听编辑器更新事件
 
     return () => {
       editor.off('update', onUpdate); // 清理监听器
     };
-  }, [editor, isKnowledgeMode]);
+  }, [editor, isKnowledgeMode, markEdited]);
 
   // ==================== 页面关闭警告(防止丢失未保存内容) ====================
   useEffect(() => {
     // 非知识库模式或无未保存修改时跳过
-    if (!isKnowledgeMode || saveState !== 'dirty') return;
+    if (!isKnowledgeMode || !['dirty', 'saving', 'error'].includes(saveState)) return;
 
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault(); // 阻止默认行为
@@ -329,7 +382,7 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
   );
 
   // ==================== 内容准备(图片上传、Markdown 转换) ====================
-  const prepareContent = useCallback(async () => {
+  const prepareContent = useCallback(async (unchanged: () => boolean) => {
     if (!editor) throw new Error('编辑器尚未加载');
 
     // 确定父对象类型(导入/文档/新建)
@@ -346,20 +399,11 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
       blobUrls.current,
     );
 
-    // 2. 重新填充编辑器内容(将资源 URL 替换为 Blob URL 用于预览)
-    hydrating.current = true;
-    try {
-      // 2.1 重新填充编辑器内容(将资源 URL 替换为 Blob URL 用于预览)
-      editor.commands.setContent(
-        await hydrateEditorContent(
-          stable,
-          fetchDocumentAssetBlob,
-          blobUrls.current,
-        ),
-      );
-    } finally {
-      hydrating.current = false;
-    }
+    // Never replace newer edits with a snapshot that was awaiting image uploads.
+    if (!unchanged()) return;
+    const hydrated = await hydrateEditorContent(stable, fetchDocumentAssetBlob, blobUrls.current);
+    if (!unchanged()) return;
+    editor.commands.setContent(hydrated, { emitUpdate: false });
 
     // 3. 返回准备好的内容
     return {
@@ -371,20 +415,50 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
 
   // ==================== 保存函数 ====================
   const save = useCallback(
-    async (confirmImport = true) => {
+    async (confirmImport = true): Promise<void> => {
+      if (saveInFlight.current && docId && revision.current !== savingRevision.current) {
+        pendingSave.current = true;
+        return;
+      }
       // 1. 前置校验
       if (
         !editor ||
         !isKnowledgeMode ||
-        saveState === 'saving' ||
+        hydrating.current ||
         saveInFlight.current
       )
         return; // 编辑器未加载/非知识库模式/已在保存中/请求进行中时跳过
 
-      if (!title.trim()) {
+      const submittedTitle = latestTitle.current.trim();
+      if (!submittedTitle) {
         message.warning('请先填写文档标题');
         return;
       }
+
+      if (recoveredVersion.current !== null) {
+        if (!window.confirm(`此草稿基于 v${recoveredVersion.current}，服务器已更新到 v${expectedVersion.current}。确定用当前内容覆盖服务器版本吗？`)) return;
+        recoveredVersion.current = null;
+      }
+      const token = session.current;
+      const version = revision.current;
+      savingRevision.current = version;
+      const current = () => session.current === token && !editor.isDestroyed;
+      const unchanged = () => current() && version === revision.current;
+      const acknowledge = (id?: string) => {
+        if (!unchanged()) {
+          if (current()) {
+            setSaveState('dirty');
+            flushDraft(id);
+            message.info('较早的版本已保存，后续修改仍待保存');
+          }
+          return false;
+        }
+        unsaved.current = false;
+        const key = id && recoveryId(id);
+        if (key) clearRecoveryDraft(key);
+        setSaveState('saved');
+        return true;
+      };
 
       // 2. 标记为保存中
       saveInFlight.current = true;
@@ -393,13 +467,14 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
       let prepared: Awaited<ReturnType<typeof prepareContent>> | undefined;
 
       const completeDocumentSave = async (record: DocumentRecord, successMessage: string) => {
-        setDocumentRecord(record);
-        expectedVersion.current = record.document_version;
-        clearRecoveryDraft(record.doc_id);
-        setSaveState('saved');
+        if (current()) {
+          setDocumentRecord(record);
+          expectedVersion.current = record.document_version;
+          acknowledge(record.doc_id);
+        }
         try {
           await reindexKnowledgeDocument(record.doc_id);
-          message.success(successMessage);
+          if (unchanged()) message.success(successMessage);
         } catch (indexError) {
           console.error(indexError);
           message.warning('正文已经保存，但索引任务启动失败，请在知识库中重新索引');
@@ -408,9 +483,14 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
 
       try {
         // 3. 准备内容(上传图片、生成 Markdown)
-        prepared = await prepareContent();
+        prepared = await prepareContent(unchanged);
+        if (!prepared || !unchanged()) {
+          if (current()) pendingSave.current = true;
+          return;
+        }
+        flushDraft();
         const content = {
-          title: title.trim(),
+          title: submittedTitle,
           content: prepared.markdown,
           editor_content: prepared.editorContent,
           asset_ids: prepared.assetIds,
@@ -440,6 +520,7 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
             const latest = await getKnowledgeDocument(
               currentImport.document_id,
             );
+            if (!unchanged()) return;
             const record = await updateKnowledgeDocument(
               currentImport.document_id,
               {
@@ -448,9 +529,12 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
               },
             );
 
+            if (!current()) return;
             setImportRecord(currentImport);
             await completeDocumentSave(record, '导入已确认，当前修改已直接保存到正式文档');
 
+            if (!current()) return;
+            if (!unchanged()) flushDraft(record.doc_id);
             // 7. 跳转到正式文档
             navigate(
               `/editor/draft?mode=knowledge&docId=${encodeURIComponent(record.doc_id)}`,
@@ -460,14 +544,16 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
           }
 
           // 4. 更新成功,检查是否需要确认导入
+          if (!unchanged()) return;
           if (!confirmImport) {
-            setSaveState('saved');
+            if (!acknowledge()) return;
             message.success('预览修改已保存');
             return;
           }
 
           // 5. 确认导入并创建正式文档
           const result = await confirmDocumentImport(importId);
+          if (!current()) return;
           setDocumentRecord(result.document);
           expectedVersion.current = result.document.document_version;
 
@@ -482,8 +568,7 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
               : current,
           );
 
-          setSaveState('saved');
-          message.success('已保存到知识库并发起索引');
+          if (acknowledge(result.document.doc_id)) message.success('已保存到知识库并发起索引');
 
           // 7. 跳转到正式文档
           navigate(
@@ -526,11 +611,10 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
           catch {message.warning('文档已保存，分类分配失败，可在知识库重新移动');}
         }
 
-        // 更新本地状态
+        if (!current()) return;
         setDocumentRecord(record);
         expectedVersion.current = record.document_version;
-        setSaveState('saved');
-        message.success('文档已保存到知识库');
+        if (acknowledge(record.doc_id)) message.success('文档已保存到知识库');
 
         // 跳转到文档编辑页
         navigate(
@@ -540,40 +624,33 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
       } catch (error) {
         console.error(error);
 
-        // 保存失败时写入恢复草稿
-        if (prepared && docId) {
-          writeRecoveryDraft(docId, {
-            title: title.trim(),
-            markdown: prepared.markdown,
-            editorContent: prepared.editorContent,
-            assetIds: prepared.assetIds,
-            baseVersion:
-              expectedVersion.current ?? documentRecord?.document_version ?? 0,
-          });
-        }
+        if (!current()) return;
+        flushDraft();
+        if (!unchanged()) return;
 
         // 处理 409 冲突(版本不一致)
         if ((error as any)?.response?.status === 409) {
           if (prepared && docId) {
             try {
               const latest = await getKnowledgeDocument(docId);
+              if (!unchanged()) return;
 
               // 1. 幂等性检查:如果内容完全相同,认为保存成功
               if (
-                latest.title === title.trim() &&
-                latest.content === prepared.markdown
+                latest.title === submittedTitle &&
+                latest.content === prepared.markdown &&
+                sameEditorContent(latest.editor_content, prepared.editorContent)
               ) {
                 await completeDocumentSave(latest, '正文此前已保存，已同步最新版本并重新发起索引');
                 return;
               }
 
-              // 2. 非团队文档:单编辑者场景,用最新版本号重试一次
-              // 个人/私有文档和所有者管理的公开文档作为单一全文档草稿进行编辑。
-              // 此处的过时客户端版本通常由之前成功的 PATCH(其重新索引步骤失败)导致。
-              // 重新基于最新服务器版本进行一次变基,使用户当前编辑器内容保持为真实来源。
-              if (latest.visibility !== 'team') {
+              // Only rebase metadata-only changes. A second tab may have changed a private document.
+              if (latest.visibility !== 'team' && latest.title === documentRecord?.title &&
+                latest.content === documentRecord.content &&
+                sameEditorContent(latest.editor_content, documentRecord.editor_content)) {
                 const retried = await updateKnowledgeDocument(docId, {
-                  title: title.trim(),
+                  title: submittedTitle,
                   content: prepared.markdown,
                   editor_content: prepared.editorContent,
                   asset_ids: prepared.assetIds,
@@ -588,10 +665,10 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
             }
           }
 
-          // 3. 团队文档冲突:保留本地草稿,提示用户手动合并
+          if (!unchanged()) return;
           setSaveState('dirty');
           message.error(
-            '服务器存在不同版本；当前修改已保留为本地恢复草稿，刷新后不会丢失',
+            '服务器存在不同版本，请保留当前修改并核对后再保存',
           );
         } else {
           // 其他错误
@@ -599,8 +676,13 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
           message.error(error instanceof Error ? error.message : '保存失败');
         }
       } finally {
-        // 结束保存中状态
-        saveInFlight.current = false;
+        if (current()) {
+          saveInFlight.current = false;
+          if (pendingSave.current) {
+            pendingSave.current = false;
+            await save(confirmImport);
+          }
+        }
       }
     },
     [
@@ -613,8 +695,7 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
       isKnowledgeMode,
       navigate,
       prepareContent,
-      saveState,
-      title,
+      flushDraft,
     ],
   );
 
@@ -622,7 +703,7 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
   const leave = useCallback(() => {
     // 有未保存修改时弹出确认对话框
     if (
-      saveState === 'dirty' &&
+      ['dirty', 'saving', 'error'].includes(saveState) &&
       !window.confirm('当前修改尚未保存，确定返回知识库吗？')
     ) {
       return;
@@ -634,6 +715,7 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
     if (!docId || !editor || saveState !== 'saved' || saveInFlight.current ||
       expectedVersion.current !== candidate.document_version)
       throw new Error('请先保存文档，再生成当前版本的修订。');
+    const token = session.current;
     const before = editor.state.doc;
     const editable = editor.isEditable;
     saveInFlight.current = true;
@@ -641,9 +723,9 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
     setSaveState('saving');
     try {
       const patch = await adoptResearchRevision(docId, candidate.revision_id);
-      if (editor.isDestroyed || activeDocument.current !== docId) return;
+      if (session.current !== token || editor.isDestroyed || activeDocument.current !== docId) return;
       const hydrated = await hydrateEditorContent(patch.editor_content, fetchDocumentAssetBlob, blobUrls.current);
-      if (editor.isDestroyed || activeDocument.current !== docId) return;
+      if (session.current !== token || editor.isDestroyed || activeDocument.current !== docId) return;
       if (editor.state.doc !== before) {
         setSaveState('dirty');
         throw new Error('修订已保存到服务器。请先保留本地修改，再重新打开报告核对。');
@@ -652,15 +734,18 @@ export function useKnowledgeDocumentSession(editor: Editor | null) {
       editor.commands.setContent(hydrated, { emitUpdate: false });
       expectedVersion.current = patch.document_version;
       setDocumentRecord(record => record?.doc_id === docId ? { ...record, ...patch, index_status: 'pending' } : record);
-      clearRecoveryDraft(docId);
+      const key = recoveryId(docId);
+      if (key && !unsaved.current) clearRecoveryDraft(key);
       setSaveState(state => state === 'saving' ? 'saved' : state);
       message.success('局部修订已采纳并保存');
     } catch (error) {
-      if (activeDocument.current === docId) setSaveState(state => state === 'saving' ? 'saved' : state);
+      if (session.current === token && activeDocument.current === docId) setSaveState(state => state === 'saving' ? 'saved' : state);
       throw error;
     } finally {
-      hydrating.current = false;
-      saveInFlight.current = false;
+      if (session.current === token) {
+        hydrating.current = false;
+        saveInFlight.current = false;
+      }
       if (!editor.isDestroyed) editor.setEditable(editable, false);
     }
   };
@@ -758,6 +843,16 @@ function focusStoredCitation(
   }, 0);
 }
 
+// MySQL JSON may reorder object keys. Array order still identifies document structure.
+function sameEditorContent(left: unknown, right: unknown) {
+  const canonical = (value: unknown) => JSON.stringify(value, (_, item) =>
+    item && typeof item === 'object' && !Array.isArray(item)
+      ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]]))
+      : item,
+  );
+  return canonical(left) === canonical(right);
+}
+
 // ==================== 恢复草稿接口定义 ====================
 interface KnowledgeRecoveryDraft {
   title: string; // 标题
@@ -801,10 +896,9 @@ function writeRecoveryDraft(
  */
 function readRecoveryDraft(docId: string): KnowledgeRecoveryDraft | null {
   // 1. 从 localStorage 读原始字符串
-  const raw = localStorage.getItem(recoveryDraftKey(docId));
-  if (!raw) return null;
-
   try {
+    const raw = localStorage.getItem(recoveryDraftKey(docId));
+    if (!raw) return null;
     const value = JSON.parse(raw) as Partial<KnowledgeRecoveryDraft>;
 
     // 2. 校验字段类型,防止脏数据
@@ -834,5 +928,6 @@ function readRecoveryDraft(docId: string): KnowledgeRecoveryDraft | null {
  * 删除浏览器本地存储中的恢复草稿
  */
 function clearRecoveryDraft(docId: string) {
-  localStorage.removeItem(recoveryDraftKey(docId));
+  try { localStorage.removeItem(recoveryDraftKey(docId)); }
+  catch { message.warning('无法清除本地草稿，请核对浏览器存储权限'); }
 }
