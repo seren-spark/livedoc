@@ -1,7 +1,17 @@
 import { ragClient, type TipTapDocument } from './rag';
 import type { AgentCitation } from './document-agent.types';
 
+export interface ReportUpdate {
+  target_id: string;
+  section: string;
+  question: string;
+  state: 'ready' | 'checking' | 'review' | 'unavailable' | 'expired' | 'failed' | 'paused';
+  candidate?: ResearchRevision;
+}
+
 export interface SavedReportGaps {
+  tracked?: number;
+  updates?: ReportUpdate[];
   document_version: number;
   gaps: Array<{ id: string; question: string; section: string; reason: string; resolved: boolean; available: boolean }>;
 }
@@ -11,6 +21,7 @@ export interface ResearchRevision {
   document_version: number;
   section: string;
   question: string;
+  changes?: Array<{ title: string; from: number; to: number }>;
   before: string;
   answer: string;
   citations: AgentCitation[];
@@ -36,4 +47,12 @@ export async function adoptResearchRevision(id: string, revisionId: string) {
   return (await ragClient.post<{ document_version: number; content: string; editor_content: TipTapDocument }>(
     `${reportPath(id)}/revisions/${encodeURIComponent(revisionId)}/adopt`, {},
   )).data;
+}
+
+export async function retryReportCheck(id: string, targetId: string) {
+  await ragClient.post(`${reportPath(id)}/targets/${encodeURIComponent(targetId)}/retry`, {});
+}
+
+export async function dismissReportUpdate(id: string, revisionId: string) {
+  await ragClient.post(`${reportPath(id)}/revisions/${encodeURIComponent(revisionId)}/dismiss`, {});
 }

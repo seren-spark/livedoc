@@ -1,7 +1,17 @@
 import { Alert, Button, Modal, Space } from 'antd';
 import { isAxiosError } from 'axios';
 import { useEffect, useState } from 'react';
-import { getSavedReportGaps, proposeResearchRevision, type ResearchRevision, type SavedReportGaps } from '@/api/research-report-revision';
+import { dismissReportUpdate, retryReportCheck, getSavedReportGaps, proposeResearchRevision, type ResearchRevision, type SavedReportGaps } from '@/api/research-report-revision';
+
+const updateLabels = {
+  checking: '资料有变化，正在检查结论和引用',
+  ready: '新段落已通过引用核验，等待你确认',
+  review: '原段落已变化或证据不足，请人工复核',
+  unavailable: '来源已删除或无法访问，请人工复核',
+  expired: '预览已过期，请重新核验',
+  failed: '本次核验未完成，原文已保留',
+  paused: '后台检查已关闭，原文已保留',
+};
 
 interface Props {
   docId: string;
@@ -22,14 +32,34 @@ export default function SavedResearchRevision({ docId, version, sources, disable
   const [error, setError] = useState('');
   const [running, setRunning] = useState(false);
   const [candidate, setCandidate] = useState<ResearchRevision>();
+  const [reload, setReload] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    void getSavedReportGaps(docId, controller.signal).then(setReport).catch((error: unknown) => {
-      if (!controller.signal.aborted && (!isAxiosError(error) || ![403, 404].includes(error.response?.status ?? 0)))
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      try {
+        const data = await getSavedReportGaps(docId, controller.signal);
+        if (controller.signal.aborted) return;
+        setReport(data);
+        setCandidate(previous => previous?.changes
+          ? data.updates?.find(item => item.candidate?.revision_id === previous.revision_id)?.candidate
+          : previous);
+        if (!data.tracked) return;
+        timer = setTimeout(refresh, data.updates?.some(item => item.state === 'checking') ? 3000 : 15000);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (isAxiosError(error) && [403, 404].includes(error.response?.status ?? 0)) {
+          setReport(undefined);
+          setCandidate(undefined);
+          return;
+        }
         setError(errorMessage(error));
-    });
-    return () => controller.abort();
-  }, [docId, version]);
+        timer = setTimeout(refresh, 30000);
+      }
+    };
+    void refresh();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [docId, version, reload]);
 
   if (!report && !error) return null;
   const generate = async (question: string) => {
@@ -37,6 +67,19 @@ export default function SavedResearchRevision({ docId, version, sources, disable
     setError('');
     try {
       setCandidate(await proposeResearchRevision(docId, question, version, sources.map(source => source.id)));
+    } catch (error) {
+      setError(errorMessage(error));
+    } finally {
+      setRunning(false);
+    }
+  };
+  const update = async (action: () => Promise<void>) => {
+    setRunning(true);
+    setError('');
+    try {
+      await action();
+      setCandidate(undefined);
+      setReload(n => n + 1);
     } catch (error) {
       setError(errorMessage(error));
     } finally {
@@ -60,6 +103,24 @@ export default function SavedResearchRevision({ docId, version, sources, disable
     <section className="saved-research-revision" aria-label="报告缺口">
       {error && <Alert type="warning" message={error} showIcon />}
       {report && <>
+        {!!report.tracked && <>
+          <h3>资料变更</h3>
+          <p>已关联 {report.tracked} 个段落。仅在你采纳后修改正文。</p>
+          {report.document_version !== version && <Alert type="warning" message="报告版本已变化，请刷新后再核对。" />}
+          <ul>
+            {report.updates?.map(item => (
+              <li key={item.target_id}>
+                <strong>{item.section} · {item.question}</strong>
+                <p role="status">{updateLabels[item.state]}</p>
+                {item.candidate && <Button size="small" disabled={running || Boolean(candidate) || report.document_version !== version}
+                  onClick={() => { setError(''); setCandidate(item.candidate); }}>查看修订</Button>}
+                {['failed', 'review', 'expired'].includes(item.state) && <Button size="small"
+                  disabled={running || disabled || Boolean(candidate)}
+                  onClick={() => void update(() => retryReportCheck(docId, item.target_id))}>重新核验</Button>}
+              </li>
+            ))}
+          </ul>
+        </>}
         <h3>补齐已保存报告</h3>
         {report.gaps.some(gap => gap.available) && (
           <p>{sources.length ? `本次新增资料：${sources.map(source => source.title).join('、')}`
@@ -88,6 +149,9 @@ export default function SavedResearchRevision({ docId, version, sources, disable
         {candidate && <div className="saved-research-preview">
           {error && <Alert type="warning" message={error} showIcon />}
           <p>{candidate.section} · {candidate.question}</p>
+          {candidate.changes?.map((change, i) => (
+            <p key={i}>{change.title} · v{change.from} → v{change.to}</p>
+          ))}
           <h4>原段落</h4><p>{candidate.before}</p>
           <h4>修订后</h4><p>{candidate.answer}</p>
           <h4>已核验的引用</h4>
@@ -101,7 +165,9 @@ export default function SavedResearchRevision({ docId, version, sources, disable
           ))}
           {disabled && <Alert type="warning" message="请先处理未保存修改，再重新生成修订。" />}
           <Space>
-            <Button onClick={() => setCandidate(undefined)} disabled={running}>放弃修订</Button>
+            <Button onClick={() => candidate.changes
+              ? void update(() => dismissReportUpdate(docId, candidate.revision_id))
+              : setCandidate(undefined)} disabled={running}>放弃修订</Button>
             <Button type="primary" loading={running} disabled={disabled || candidate.document_version !== version}
               onClick={() => void adopt()}>采纳并保存</Button>
           </Space>
