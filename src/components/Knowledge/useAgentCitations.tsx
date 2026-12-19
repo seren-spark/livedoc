@@ -7,8 +7,9 @@ import type {
   DocumentIdentity,
 } from '@/api/document-agent.types';
 import { getKnowledgeDocument, getDocumentImport } from '@/api/rag';
+import { isGithubSourceDocument } from '@/api/github-sources';
 import { captureSnapshot } from '@/lib/document-agent-editor';
-import { locateCitationRange } from '@/lib/citation-location';
+import { locateCitationRange, sourceCitationWindow } from '@/lib/citation-location';
 import { type Attachment } from './useAgentMaterials';
 
 export function useAgentCitations({
@@ -27,6 +28,8 @@ export function useAgentCitations({
   attachments: Attachment[];
 }) {
   const navigate = useNavigate();
+  const isSyncedCitation = (citation: AgentCitation) =>
+    isGithubSourceDocument(citation.doc_id);
   const openSource = (citation: AgentCitation) => {
     if (citation.kind === 'current_document' && editor) {
       if (
@@ -51,7 +54,7 @@ export function useAgentCitations({
       }
       return;
     }
-    if (citation.url && /^https?:\/\//i.test(citation.url)) {
+    if (!isSyncedCitation(citation) && citation.url && /^https?:\/\//i.test(citation.url)) {
       window.open(citation.url, '_blank', 'noopener,noreferrer');
       return;
     }
@@ -80,6 +83,33 @@ export function useAgentCitations({
     if (citation.doc_id)
       void getKnowledgeDocument(citation.doc_id)
         .then((doc) => {
+          if (isSyncedCitation(citation) && doc.document_version !== citation.version) {
+            message.warning('引用的 GitHub 资料版本已失效');
+            return;
+          }
+          if (isSyncedCitation(citation)) {
+            const part = sourceCitationWindow(doc.content, {
+              snippet: citation.source_content || citation.snippet || '',
+              startOffset: citation.start_offset, endOffset: citation.end_offset,
+            });
+            if (part.status !== 'found') {
+              message.warning(part.status === 'ambiguous' ? '原文有多处相同片段，未自动定位' : '无法确认引用位置，请手动核对');
+              preview(doc.content);
+              return;
+            }
+            Modal.info({
+              title: citation.title, width: 800,
+              content: <div className="agent-reference-preview">
+                <p>文档 v{citation.version} · 原文第 {part.start + 1}–{part.end} 字符</p>
+                <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '50vh', overflowY: 'auto' }}>
+                  {part.before}<mark ref={node => {
+                    if (node) requestAnimationFrame(() => node.scrollIntoView?.({ block: 'center' }));
+                  }}>{part.match}</mark>{part.after}
+                </div>
+              </div>,
+            });
+            return;
+          }
           if (
             citation.version === undefined ||
             doc.document_version !== citation.version
@@ -126,7 +156,19 @@ export function useAgentCitations({
       });
     }
   };
-  const showCitation = (citation: AgentCitation) => {
+  const showCitation = async (citation: AgentCitation) => {
+    if (isSyncedCitation(citation)) {
+      try {
+        const doc = await getKnowledgeDocument(citation.doc_id!);
+        if (doc.document_version !== citation.version) {
+          message.warning('引用的 GitHub 资料版本已失效');
+          return;
+        }
+      } catch {
+        message.error('GitHub 资料已失效或不可访问');
+        return;
+      }
+    }
     const modal = Modal.info({
       title: citation.title,
       width: 720,

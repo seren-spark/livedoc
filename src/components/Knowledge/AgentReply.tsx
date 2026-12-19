@@ -175,13 +175,19 @@ export function AgentReply({
           )}
           {turn.graph.can_resume &&
             ['paused', 'interrupted'].includes(turn.status) && (
-              <Button
-                size="small"
-                disabled={busy}
-                onClick={() => void resumeGraph(turn, { action: 'continue' })}
-              >
-                继续任务
-              </Button>
+              <>
+                <Button size="small" disabled={busy} onClick={() => void resumeGraph(turn, { action: 'continue' })}>
+                  继续任务
+                </Button>
+                {turn.graph.payload.research_workflow && (
+                  <Button size="small" disabled={busy} onClick={() => void resumeGraph(turn, {
+                    action: 'continue',
+                    research_mode: turn.graph?.payload.research_mode === 'stop_search' ? 'allow_search' : 'stop_search',
+                  })}>
+                    {turn.graph.payload.research_mode === 'stop_search' ? '恢复检索并继续' : '停止新增检索，继续写作与核验'}
+                  </Button>
+                )}
+              </>
             )}
           {[
             'queued',

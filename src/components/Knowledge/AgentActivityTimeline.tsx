@@ -7,6 +7,7 @@ const triggers = {
   verification: '事实核验发现需要补充的证据',
 };
 const reasons: Record<string, string> = {
+  user_stop: '用户已停止新增检索',
   budget: '剩余预算需要留给最终核验',
   round_limit: '已达到补查或纠错上限',
   no_sources: '没有可继续查询的资料范围',

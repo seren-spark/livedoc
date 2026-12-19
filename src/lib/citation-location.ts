@@ -69,6 +69,31 @@ export function sliceSourceByOffsets(
   return source.slice(start as number, end as number);
 }
 
+/** Offsets and snippets refer to the stored Markdown, in UTF-16 code units. */
+export function sourceCitationWindow(source: string, citation: CitationLocation) {
+  const slice = sliceSourceByOffsets(source, citation);
+  const needle = citation.snippet.trim();
+  let start = -1;
+  let length = needle.length;
+  if (slice && (!needle || slice === needle)) {
+    start = citation.startOffset!;
+    length = slice.length;
+  } else if (needle) {
+    const local = slice?.indexOf(needle) ?? -1;
+    if (slice && local >= 0 && local === slice.lastIndexOf(needle)) {
+      start = citation.startOffset! + local;
+    } else {
+      start = source.indexOf(needle);
+      if (start >= 0 && start !== source.lastIndexOf(needle)) return { status: 'ambiguous' as const };
+    }
+  }
+  if (start < 0) return { status: 'missing' as const };
+  const end = start + length;
+  return { status: 'found' as const, start, end,
+    before: source.slice(Math.max(0, start - 600), start),
+    match: source.slice(start, end), after: source.slice(end, end + 600) };
+}
+
 export function findNormalizedRange(
   segments: CitationTextSegment[],
   candidate: string,

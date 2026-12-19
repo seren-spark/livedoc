@@ -38,6 +38,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   deleteKnowledgeDocument,
   getDocumentImport,
+  getKnowledgeDocument,
   getRagMetrics,
   listKnowledgeDocuments,
   reindexKnowledgeDocument,
@@ -53,6 +54,9 @@ import './index.scss';
 import WorkspaceNavigation from '@/components/Knowledge/WorkspaceNavigation';
 import { getCategoryTree, categoryMutation } from '@/api/workspace';
 import { agentCapabilities } from '@/api/document-agent';
+import { isGithubSourceDocument } from '@/api/github-sources';
+import GithubSourceStatus from '@/components/Knowledge/GithubSourceStatus';
+import AgentMarkdown from '@/components/Knowledge/AgentMarkdown';
 
 const { Text, Title } = Typography;
 
@@ -193,7 +197,9 @@ export default function KnowledgePage() {
     Extract<DocumentRecord['visibility'], 'private' | 'team'> | 'all'
   >('all');
 
+  const listRequest = useRef(0);
   const loadDocs = async (options: { background?: boolean } = {}) => {
+    const request = ++listRequest.current;
     const background = options.background === true;
     if (!isLoggedIn) {
       setDocs([]);
@@ -226,11 +232,12 @@ export default function KnowledgePage() {
             : undefined,
         index_status: statusFilter !== 'all' ? statusFilter : undefined,
       });
+      if (request !== listRequest.current) return;
       setDocs(data.items);
       setTotal(data.total);
     } catch (error) {
       console.error(error);
-      if (!background) {
+      if (!background && request === listRequest.current) {
         message.error('文档列表加载失败，请确认后端服务和登录状态');
       }
     } finally {
@@ -493,6 +500,14 @@ export default function KnowledgePage() {
   };
 
   const openEdit = (record: DocumentRecord) => {
+    if (isGithubSourceDocument(record.doc_id)) {
+      void getKnowledgeDocument(record.doc_id).then(source => Modal.info({
+        title: source.title,
+        width: 820,
+        content: <AgentMarkdown>{source.content}</AgentMarkdown>,
+      })).catch(() => message.error('GitHub 资料已失效或不可访问'));
+      return;
+    }
     navigate(`/editor/draft?mode=knowledge&docId=${record.doc_id}`);
   };
 
@@ -679,9 +694,9 @@ export default function KnowledgePage() {
       render: (_, record) => (
         <Space size={4} className="knowledge-row-actions">
           <Button type="link" size="small" onClick={() => openEdit(record)}>
-            编辑
+            {isGithubSourceDocument(record.doc_id) ? '查看' : '编辑'}
           </Button>
-          <Dropdown
+          {!isGithubSourceDocument(record.doc_id) && <Dropdown
             trigger={['click']}
             menu={{
               items: [
@@ -723,7 +738,7 @@ export default function KnowledgePage() {
               aria-label={`更多操作：${record.title}`}
               icon={<MoreOutlined />}
             />
-          </Dropdown>
+          </Dropdown>}
           <Button
             type="link"
             size="small"
@@ -906,6 +921,8 @@ export default function KnowledgePage() {
             </Button>
           </Space>
         </header>
+
+        {isLoggedIn && selectedSpace === 'private' && <GithubSourceStatus onSync={() => void loadDocs({ background: true })} />}
 
         {isLoggedIn && activeImport && (
           <section className="knowledge-import-status" aria-live="polite">

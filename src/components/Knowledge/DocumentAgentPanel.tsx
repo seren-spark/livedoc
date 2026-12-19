@@ -161,7 +161,12 @@ export default function DocumentAgentPanel({
       )
         return;
       if (!skill.enabled) throw new Error('此写作流程已停用，请选择其他流程');
-      setSkillSelection({ skill, inputs: {} });
+      const inputs = Object.fromEntries(
+        skill.parameters.flatMap(({ name, required, options }) =>
+          required && options?.length === 1 ? [[name, options[0].value]] : [],
+        ),
+      );
+      setSkillSelection({ skill, inputs });
       setSkillPickerOpen(true);
       if (skill.revision !== summary.revision)
         message.info('已读取最新版本，请查看流程与参数');

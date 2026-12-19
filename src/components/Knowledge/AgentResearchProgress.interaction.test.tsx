@@ -21,6 +21,8 @@ describe('research panel interactions', () => {
   it('loads on expansion, pages notes and locates an exact candidate excerpt', async () => {
     const coverage = {
       candidate_version: 1,
+      gain: { previous_gaps: 2, resolved: ['q1'], remaining: ['q2'] },
+      comparison: [{ option: 'Atlas', dimension: '延迟', state: 'conflict' }],
       deliverable: true,
       completeness: 'complete',
       items: [
@@ -46,6 +48,7 @@ describe('research panel interactions', () => {
         brief: null,
         coverage,
         notes: [note],
+        node_costs: [{ node: 'verify_evidence', requests: 2, tokens: 65, ms: 420, unknown: 1, failures: 1 }],
         total: 11,
         next_offset: 10,
       })
@@ -82,6 +85,10 @@ describe('research panel interactions', () => {
       details.dispatchEvent(new Event('toggle'));
     });
     expect(element.textContent).toContain('第一份明细');
+    expect(element.textContent).toContain('本轮解决 1 项');
+    expect(element.textContent).toContain('Atlas · 延迟 · 来源冲突');
+    expect(element.textContent).toContain('65 已知 Token');
+    expect(element.textContent).toContain('1 次用量未知');
     const click = async (text: string) =>
       act(async () => {
         const button = [...element.querySelectorAll('button')].find(
@@ -96,7 +103,18 @@ describe('research panel interactions', () => {
     await click('更多研究明细');
     expect(api.getAgentResearch).toHaveBeenLastCalledWith('run', undefined, 10);
     expect(element.textContent).toContain('第一份明细');
+    expect(element.textContent).toContain('本轮解决 1 项');
+    expect(element.textContent).toContain('Atlas · 延迟 · 来源冲突');
+    expect(element.textContent).toContain('65 已知 Token');
+    expect(element.textContent).toContain('1 次用量未知');
     expect(element.textContent).toContain('第二份明细');
+    api.getAgentResearch.mockRejectedValueOnce({ response: { status: 403, data: { message: '权限失效' } } });
+    await click('刷新研究记录');
+    expect(element.textContent).toContain('权限失效');
+    expect(element.textContent).not.toContain('第一份明细');
+    expect(element.textContent).not.toContain('第二份明细');
+    expect(element.textContent).not.toContain('准确文章内容');
+    expect(element.textContent).not.toContain('Atlas · 延迟');
   });
   it('shows permission failures and lets the user retry', async () => {
     api.getAgentResearch.mockRejectedValue({

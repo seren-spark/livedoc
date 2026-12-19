@@ -37,6 +37,7 @@ export interface GraphRun {
   } | null;
   payload: {
     research_workflow?: boolean;
+    research_mode?: 'stop_search' | 'allow_search';
     research_completeness?: 'complete' | 'partial';
     identity: DocumentIdentity;
     query: string;
@@ -46,6 +47,7 @@ export interface GraphRun {
   };
 }
 export interface GraphResume {
+  research_mode?: 'stop_search' | 'allow_search';
   action: 'continue' | 'approve_plan' | 'revise_plan' | 'answer';
   plan?: ExecutionPlan;
   text?: string;

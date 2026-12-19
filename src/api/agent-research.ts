@@ -11,6 +11,8 @@ export interface ResearchBrief {
   sections: { id: string; title: string; question_ids: string[] }[];
 }
 export interface ResearchCoverage {
+  gain?: { previous_gaps: number; resolved: string[]; remaining: string[] };
+  comparison?: { option: string; dimension: string; state: 'cited' | 'uncited' | 'missing' | 'conflict' | 'insufficient' }[];
   candidate_version: number;
   deliverable: boolean;
   completeness: 'complete' | 'partial';
@@ -36,6 +38,7 @@ export interface ResearchNote {
   conflicts: { description: string; evidence_ids: string[] }[];
 }
 export interface ResearchDetails {
+  node_costs?: { node: string; requests: number; tokens: number; ms: number; unknown: number; failures: number }[];
   brief: ResearchBrief | null;
   coverage: ResearchCoverage | null;
   notes: ResearchNote[];

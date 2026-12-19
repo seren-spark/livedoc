@@ -9,6 +9,7 @@ lerna-debug.log*
 
 node_modules
 .npm-cache/
+/.cache/
 dist
 dist-ssr
 *.local
@@ -49,3 +50,5 @@ yuque.tsx
 # 中文命名
 *虚拟化*.md
 虚拟化*.md
+test-results/
+playwright-report/
