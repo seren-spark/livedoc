@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Drawer, Modal, Space, Tooltip, message } from 'antd';
 import { X, Plus, BookOpen, Sparkles } from 'lucide-react';
@@ -61,6 +62,12 @@ interface Props {
   canReviseSavedReport?: boolean;
   onAdoptResearchRevision?: (candidate: ResearchRevision) => Promise<void>;
 }
+function errorText(error: unknown, fallback = '操作失败，请稍后重试') {
+  const detail = isAxiosError(error) ? error.response?.data?.message : undefined;
+  if (typeof detail === 'string') return detail;
+  return error instanceof Error ? error.message : fallback;
+}
+
 export default function DocumentAgentPanel({
   editor,
   title,
@@ -170,13 +177,13 @@ export default function DocumentAgentPanel({
       setSkillPickerOpen(true);
       if (skill.revision !== summary.revision)
         message.info('已读取最新版本，请查看流程与参数');
-    } catch (error: any) {
+    } catch (error) {
       if (
         mounted.current &&
         requestToken === skillLoadGeneration.current &&
         taskToken === generation.current
       )
-        message.warning(error.response?.data?.message ?? error.message);
+        message.warning(errorText(error));
     } finally {
       if (requestToken === skillLoadGeneration.current) setSkillLoading(false);
     }
@@ -250,7 +257,7 @@ export default function DocumentAgentPanel({
         update(last.id, { documentRejected: true, status: 'completed' });
         feedback(last, 'discarded');
       }
-      for (const item of currentTracked(editor!))
+      for (const item of editor ? currentTracked(editor) : [])
         if (['pending', 'conflict'].includes(item.status))
           feedback(last, 'rejected', item.edit.id);
     }
@@ -308,8 +315,8 @@ export default function DocumentAgentPanel({
       applySuggestions(editor, ids, identityRef.current, snapshot.current);
       ids.forEach((id) => feedback(turn, 'accepted', id));
       message.success('修改已应用，保存状态见编辑器顶部');
-    } catch (error: any) {
-      message.error(error.message);
+    } catch (error) {
+      message.error(errorText(error));
     }
   };
   const reject = (turn: Turn, ids: string[]) => {
@@ -330,8 +337,8 @@ export default function DocumentAgentPanel({
       let doc: DocumentRecord | undefined;
       try {
         doc = await getKnowledgeDocument(result.document_id);
-      } catch (error: any) {
-        if (error.response?.status !== 404) throw error;
+      } catch (error) {
+        if (!isAxiosError(error) || error.response?.status !== 404) throw error;
       }
       if (!doc) {
         const markdown = documentMarkdown(result, turn.citations);
@@ -367,17 +374,15 @@ export default function DocumentAgentPanel({
         }
       }
       setDocs((items) => [
-        doc!,
-        ...items.filter((item) => item.doc_id !== doc!.doc_id),
+        doc,
+        ...items.filter((item) => item.doc_id !== doc.doc_id),
       ]);
       update(turn.id, { createdId: doc.doc_id, status: 'completed' });
       feedback(turn, 'created', undefined, doc.doc_id);
       message.success('已保存为私有草稿');
-    } catch (error: any) {
+    } catch (error) {
       message.error(
-        error.response?.data?.message ??
-          error.message ??
-          '保存失败，文稿仍保留，可重试',
+        errorText(error, '保存失败，文稿仍保留，可重试'),
       );
     } finally {
       if (mounted.current) setSaving(undefined);

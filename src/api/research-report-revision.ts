@@ -15,7 +15,7 @@ export interface SavedReportGaps {
   tracked?: number;
   updates?: ReportUpdate[];
   document_version: number;
-  gaps: Array<{ id: string; question: string; section: string; reason: string; resolved: boolean; available: boolean }>;
+  gaps: { id: string; question: string; section: string; reason: string; resolved: boolean; available: boolean }[];
 }
 
 export interface ResearchRevision {
@@ -23,7 +23,7 @@ export interface ResearchRevision {
   document_version: number;
   section: string;
   question: string;
-  changes?: Array<{ title: string; from: number; to: number }>;
+  changes?: { title: string; from: number; to: number }[];
   before: string;
   answer: string;
   citations: AgentCitation[];

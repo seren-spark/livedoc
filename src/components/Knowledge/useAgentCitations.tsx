@@ -43,7 +43,7 @@ export function useAgentCitations({
       const range =
         citation.source_content || citation.snippet
           ? locateCitationRange(editor, editor.getMarkdown(), {
-              snippet: citation.source_content || citation.snippet!,
+              snippet: citation.source_content || citation.snippet || '',
             })
           : null;
       if (range)
@@ -130,7 +130,7 @@ export function useAgentCitations({
             }),
           );
           navigate(
-            `/editor/draft?mode=knowledge&docId=${encodeURIComponent(citation.doc_id!)}&focusCitation=${encodeURIComponent(focusKey)}`,
+            `/editor/draft?mode=knowledge&docId=${encodeURIComponent(doc.doc_id)}&focusCitation=${encodeURIComponent(focusKey)}`,
           );
           onClose();
         })
@@ -157,9 +157,9 @@ export function useAgentCitations({
     }
   };
   const showCitation = async (citation: AgentCitation) => {
-    if (isSyncedCitation(citation)) {
+    if (citation.doc_id && isSyncedCitation(citation)) {
       try {
-        const doc = await getKnowledgeDocument(citation.doc_id!);
+        const doc = await getKnowledgeDocument(citation.doc_id);
         if (doc.document_version !== citation.version) {
           message.warning('引用的 GitHub 资料版本已失效');
           return;

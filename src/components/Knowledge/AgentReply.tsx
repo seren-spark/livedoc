@@ -242,15 +242,16 @@ export function AgentReply({
               icon={<ListChecks size={15} />}
               disabled={busy}
               onClick={() => {
+                if (turn.result?.kind !== 'plan') return;
                 if (turn.graph) {
                   void resumeGraph(turn, {
                     action: 'approve_plan',
-                    plan: (turn.result as any).plan,
+                    plan: turn.result.plan,
                   });
                   return;
                 }
                 setMode('agent');
-                void start(turn.query, 'agent', (turn.result as any).plan);
+                void start(turn.query, 'agent', turn.result.plan);
               }}
             >
               按此计划执行
@@ -459,12 +460,10 @@ export function AgentReply({
           )}
           <Button
             icon={<ArrowDownToLine size={15} />}
-            onClick={() =>
-              downloadMarkdown(
-                (turn.result as any).title,
-                documentMarkdown(turn.result as any, turn.citations),
-              )
-            }
+            onClick={() => {
+              if (turn.result?.kind !== 'document') return;
+              downloadMarkdown(turn.result.title, documentMarkdown(turn.result, turn.citations));
+            }}
           >
             下载 Markdown
           </Button>

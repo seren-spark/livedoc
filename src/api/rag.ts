@@ -390,8 +390,8 @@ export async function listKnowledgeDocuments(params?: {
   tag?: string;
   team_id?: string;
   index_status?: DocumentRecord['index_status'];
-}) {
-  const { data } = await ragClient.get('/documents', { params });
+}, signal?: AbortSignal) {
+  const { data } = await ragClient.get('/documents', { params, signal });
   return data as {
     items: DocumentRecord[];
     total: number;
@@ -703,8 +703,9 @@ export async function submitAiFeedback(
   return data as { status: 'recorded'; trace_id: string; action: string };
 }
 
-export async function getRagMetrics(window: '24h' | '7d' | '30d' = '24h') {
+export async function getRagMetrics(window: '24h' | '7d' | '30d' = '24h', signal?: AbortSignal) {
   const { data } = await ragClient.get('/metrics/rag', {
+    signal,
     params: { window },
   });
   return data as RagMetrics;

@@ -8,7 +8,7 @@ export interface GithubMarkdownSource {
   revision: string | null;
   checked_at: string | null;
   error: string | null;
-  files: Array<{ doc_id: string; path: string; blob_sha: string; index_status: DocumentRecord['index_status'] }>;
+  files: { doc_id: string; path: string; blob_sha: string; index_status: DocumentRecord['index_status'] }[];
 }
 
 export const isGithubSourceDocument = (id?: string) => id?.startsWith('ghsrc_') === true;

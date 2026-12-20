@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios';
 import { ragBaseURL, ragClient } from './rag';
 import { readSseStream } from './sse';
 import { restoreAgentRun, type AgentRequest } from './document-agent';
@@ -127,7 +128,7 @@ export async function subscribeGraphRun(
 ) {
   let last = initialSeq,
     retries = 0;
-  const send = (event: string, data: Record<string, any>) =>
+  const send = (event: string, data: object) =>
     onEvent({ event, data: { ...data, run_id: id, seq: last } });
   while (!signal.aborted) {
     try {
@@ -173,13 +174,11 @@ export async function subscribeGraphRun(
         return;
       }
       retries = 0;
-    } catch (error: any) {
-      if (signal.aborted || error.name === 'AbortError') return;
-      if (
-        error.fatal ||
-        (error.response?.status && error.response.status < 500)
-      )
-        throw error;
+    } catch (error) {
+      if (signal.aborted || (error instanceof Error && error.name === 'AbortError')) return;
+      const status = isAxiosError(error) ? error.response?.status : undefined;
+      const fatal = error && typeof error === 'object' && 'fatal' in error && error.fatal;
+      if (fatal || (status && status < 500)) throw error;
       send('graph_connection', { message: '正在重新连接，任务仍在后台运行' });
       await wait(Math.min(5000, 500 * 2 ** Math.min(retries++, 4)), signal);
     }

@@ -15,7 +15,15 @@ jobs:
       - run: npm ci
         env:
           HUSKY: '0'
-      - run: npm test -- GithubSourceStatus AgentResearchProgress source-citation-window
+      - run: npm test -- useKnowledgeDocuments GithubSourceStatus AgentResearchProgress SavedResearchRevision source-citation-window
+      - run: npx tsc -b
+      - name: Check research and knowledge UI
+        run: >
+          npx eslint --max-warnings 0
+          src/components/Knowledge/useKnowledge*.ts*
+          src/components/Knowledge/{GithubSourceStatus,AgentResearchProgress,DocumentAgentPanel,AgentReply,SavedResearchRevision,useAgentCitations}.tsx
+          src/api/{github-sources,document-agent-graph,research-report-revision,rag}.ts
+          src/lib/citation-location.ts src/pages/knowledge/index.tsx
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
       - uses: actions/upload-artifact@v4

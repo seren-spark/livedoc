@@ -16,7 +16,7 @@ const updateLabels = {
 interface Props {
   docId: string;
   version: number;
-  sources: Array<{ id: string; title: string }>;
+  sources: { id: string; title: string }[];
   disabled: boolean;
   onAdopt: (candidate: ResearchRevision) => Promise<void>;
 }
@@ -160,8 +160,8 @@ export default function SavedResearchRevision({ docId, version, sources, disable
             <details key={citation.id}>
               <summary>来源 {index + 1} · {citation.title} · v{citation.version}</summary>
               <blockquote>{citation.snippet}</blockquote>
-              <a href={`/editor/draft?mode=knowledge&docId=${encodeURIComponent(citation.doc_id!)}`}
-                target="_blank" rel="noreferrer">打开原文</a>
+              {citation.doc_id && <a href={`/editor/draft?mode=knowledge&docId=${encodeURIComponent(citation.doc_id)}`}
+                target="_blank" rel="noreferrer">打开原文</a>}
             </details>
           ))}
           {disabled && <Alert type="warning" message="请先处理未保存修改，再重新生成修订。" />}

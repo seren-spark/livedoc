@@ -103,9 +103,12 @@ export default function AgentResearchProgress({
         offset ? [...previous, ...data.notes] : data.notes,
       );
       setNext(data.next_offset);
-    } catch (e: any) {
+    } catch (error) {
+      const response = error && typeof error === 'object' && 'response' in error
+        ? error.response as { status?: number; data?: { message?: unknown } } | undefined
+        : undefined;
       if (current !== generation.current) return;
-      if ([401, 403, 404, 409, 410].includes(e.response?.status)) {
+      if ([401, 403, 404, 409, 410].includes(response?.status ?? 0)) {
         setNotes([]);
         setNext(null);
         setLocated('');
@@ -113,7 +116,8 @@ export default function AgentResearchProgress({
         setCoverage(undefined);
         setBrief(undefined);
       }
-      setError(e.response?.data?.message ?? '研究记录暂时无法读取，请重试');
+      const message = response?.data?.message;
+      setError(typeof message === 'string' ? message : '研究记录暂时无法读取，请重试');
     } finally {
       if (current === generation.current) setPending(false);
     }

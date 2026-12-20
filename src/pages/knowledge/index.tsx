@@ -37,17 +37,11 @@ import {
 import { useNavigate } from 'react-router-dom';
 import {
   deleteKnowledgeDocument,
-  getDocumentImport,
   getKnowledgeDocument,
-  getRagMetrics,
-  listKnowledgeDocuments,
   reindexKnowledgeDocument,
-  retryDocumentImport,
   seedRagDemoData,
-  uploadDocumentImport,
   type DocumentImportRecord,
   type DocumentRecord,
-  type RagMetrics,
 } from '@/api/rag';
 import { useAuth } from '@/contexts/authContext';
 import './index.scss';
@@ -56,6 +50,8 @@ import { getCategoryTree, categoryMutation } from '@/api/workspace';
 import { agentCapabilities } from '@/api/document-agent';
 import { isGithubSourceDocument } from '@/api/github-sources';
 import GithubSourceStatus from '@/components/Knowledge/GithubSourceStatus';
+import { useKnowledgeDocuments } from '@/components/Knowledge/useKnowledgeDocuments';
+import { useKnowledgeImport } from '@/components/Knowledge/useKnowledgeImport';
 import AgentMarkdown from '@/components/Knowledge/AgentMarkdown';
 
 const { Text, Title } = Typography;
@@ -107,7 +103,6 @@ const sourceTypeLabel: Record<DocumentRecord['source_type'], string> = {
 };
 
 const systemFolders = new Set(['全部文档', '未分类']);
-const importStorageKey = 'livedoc:lastDocumentImportId';
 
 const importStatusLabel: Record<DocumentImportRecord['status'], string> = {
   uploaded: '已上传',
@@ -155,22 +150,10 @@ export default function KnowledgePage() {
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { isLoggedIn, showLoginModal } = useAuth();
-  const [docs, setDocs] = useState<DocumentRecord[]>([]);
-  const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
-  const [loading, setLoading] = useState(false);
   const [detailDocId, setDetailDocId] = useState<string | null>(null);
-  const detailDocument = docs.find((doc) => doc.doc_id === detailDocId);
-  const [activeImport, setActiveImport] = useState<DocumentImportRecord | null>(
-    null,
-  );
-  const [importing, setImporting] = useState(false);
   const [seeding, setSeeding] = useState(false);
-  const [metrics, setMetrics] = useState<RagMetrics | null>(null);
-  const [metricsWindow, setMetricsWindow] = useState<'24h' | '7d' | '30d'>(
-    '24h',
-  );
   const [selectedSpace, setSelectedSpace] = useState<SpaceKey>('private');
   const [selectedFolder, setSelectedFolder] = useState('全部文档');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -197,179 +180,13 @@ export default function KnowledgePage() {
     Extract<DocumentRecord['visibility'], 'private' | 'team'> | 'all'
   >('all');
 
-  const listRequest = useRef(0);
-  const loadDocs = async (options: { background?: boolean } = {}) => {
-    const request = ++listRequest.current;
-    const background = options.background === true;
-    if (!isLoggedIn) {
-      setDocs([]);
-      return;
-    }
-    if (!background) setLoading(true);
-    try {
-      const isTeamSpace = selectedSpace.startsWith('team:');
-      const data = await listKnowledgeDocuments({
-        page,
-        page_size: pageSize,
-        q: keyword.trim() || undefined,
-        visibility:
-          visibilityFilter !== 'all'
-            ? visibilityFilter
-            : selectedSpace === 'private'
-              ? 'private'
-              : isTeamSpace
-                ? 'team'
-                : undefined,
-        team_id: isTeamSpace ? selectedSpace.slice(5) : undefined,
-        tag:
-          (selectedSpace !== 'private' || !workspaceEnabled) &&
-          selectedFolder !== '全部文档'
-            ? selectedFolder
-            : undefined,
-        category_id:
-          selectedSpace === 'private' && workspaceEnabled
-            ? (selectedCategory ?? undefined)
-            : undefined,
-        index_status: statusFilter !== 'all' ? statusFilter : undefined,
-      });
-      if (request !== listRequest.current) return;
-      setDocs(data.items);
-      setTotal(data.total);
-    } catch (error) {
-      console.error(error);
-      if (!background && request === listRequest.current) {
-        message.error('文档列表加载失败，请确认后端服务和登录状态');
-      }
-    } finally {
-      if (!background) setLoading(false);
-    }
-  };
 
-  const loadMetrics = async () => {
-    if (!isLoggedIn) {
-      setMetrics(null);
-      return;
-    }
-    try {
-      setMetrics(await getRagMetrics(metricsWindow));
-    } catch (error) {
-      console.error(error);
-    }
-  };
-
-  useEffect(() => {
-    void loadMetrics();
-  }, [isLoggedIn, metricsWindow]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => void loadDocs(), 250);
-    return () => window.clearTimeout(timer);
-  }, [
-    isLoggedIn,
-    page,
-    pageSize,
-    keyword,
-    selectedFolder,
-    selectedCategory,
-    workspaceEnabled,
-    selectedSpace,
-    statusFilter,
-    visibilityFilter,
-  ]);
-
-  useEffect(() => {
-    if (!isLoggedIn) {
-      setActiveImport(null);
-      return;
-    }
-    const importId = sessionStorage.getItem(importStorageKey);
-    if (!importId) return;
-    void getDocumentImport(importId)
-      .then(setActiveImport)
-      .catch(() => sessionStorage.removeItem(importStorageKey));
-  }, [isLoggedIn]);
-
-  useEffect(() => {
-    if (
-      !activeImport ||
-      !['uploaded', 'queued', 'parsing', 'retry_wait'].includes(
-        activeImport.status,
-      )
-    ) {
-      return;
-    }
-    let cancelled = false;
-    let timer = 0;
-    let attempt = 0;
-    const poll = async () => {
-      if (cancelled) return;
-      if (document.visibilityState === 'hidden') {
-        timer = window.setTimeout(poll, 5000);
-        return;
-      }
-      try {
-        const next = await getDocumentImport(activeImport.import_id);
-        if (cancelled) return;
-        setActiveImport(next);
-        attempt += 1;
-        if (next.status === 'review_ready') {
-          message.success('文档解析完成，可以进入原编辑器预览和修改');
-          return;
-        }
-      } catch (error) {
-        console.error(error);
-        attempt += 1;
-      }
-      timer = window.setTimeout(poll, Math.min(8000, 1500 * 1.5 ** attempt));
-    };
-    timer = window.setTimeout(poll, 1200);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [activeImport?.import_id, activeImport?.status]);
-
-  const hasActiveIndexJobs = docs.some((doc) =>
-    ['queued', 'indexing'].includes(doc.index_status),
-  );
-
-  useEffect(() => {
-    if (!isLoggedIn || !hasActiveIndexJobs) {
-      return;
-    }
-    let cancelled = false;
-    let timer = 0;
-    let attempt = 0;
-    const poll = async () => {
-      if (cancelled) return;
-      if (document.visibilityState === 'hidden') {
-        timer = window.setTimeout(poll, 5000);
-        return;
-      }
-      await Promise.all([loadDocs({ background: true }), loadMetrics()]).catch(
-        console.error,
-      );
-      attempt += 1;
-      timer = window.setTimeout(poll, Math.min(10_000, 2000 * 1.4 ** attempt));
-    };
-    timer = window.setTimeout(poll, 2000);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [
-    hasActiveIndexJobs,
-    isLoggedIn,
-    metricsWindow,
-    page,
-    pageSize,
-    keyword,
-    selectedFolder,
-    selectedSpace,
-    statusFilter,
-    visibilityFilter,
-  ]);
-
+  const filters = { page, pageSize, keyword, selectedFolder, selectedCategory,
+    workspaceEnabled, selectedSpace, statusFilter, visibilityFilter };
+  const { docs, total, loading, loadDocs, loadMetrics, metrics, metricsWindow, setMetricsWindow } =
+    useKnowledgeDocuments(isLoggedIn, filters);
+  const detailDocument = docs.find(doc => doc.doc_id === detailDocId);
+  const { activeImport, importing, importFile, retryImport } = useKnowledgeImport(isLoggedIn);
   useEffect(() => {
     setSelectedFolder('全部文档');
     setVisibilityFilter('all');
@@ -511,36 +328,6 @@ export default function KnowledgePage() {
     navigate(`/editor/draft?mode=knowledge&docId=${record.doc_id}`);
   };
 
-  const importFile = async (file: File) => {
-    const target = currentTarget();
-    setImporting(true);
-    try {
-      const record = await uploadDocumentImport(file, target);
-      sessionStorage.setItem(importStorageKey, record.import_id);
-      setActiveImport(record);
-      message.success('上传成功，正在后台解析');
-    } catch (error) {
-      console.error(error);
-      message.error('导入失败，请确认文件为 50MB 内的 PDF 或 DOCX');
-    } finally {
-      setImporting(false);
-    }
-  };
-
-  const retryImport = async () => {
-    if (!activeImport) return;
-    setImporting(true);
-    try {
-      const next = await retryDocumentImport(activeImport.import_id);
-      setActiveImport(next);
-      message.success('已重新加入解析队列');
-    } catch (error) {
-      console.error(error);
-      message.error('重试失败');
-    } finally {
-      setImporting(false);
-    }
-  };
 
   const seedDemoData = () => {
     Modal.confirm({
@@ -900,7 +687,7 @@ export default function KnowledgePage() {
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 event.target.value = '';
-                if (file) void importFile(file);
+                if (file) void importFile(file, currentTarget());
               }}
             />
             <Button

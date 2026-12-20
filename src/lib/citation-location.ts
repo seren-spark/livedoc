@@ -24,7 +24,7 @@ export function locateCitationRange(
   sourceMarkdown: string,
   citation: CitationLocation,
 ): CitationTextRange | null {
-  const candidates: Array<{ text: string; strategy: CitationTextRange['strategy'] }> = [];
+  const candidates: { text: string; strategy: CitationTextRange['strategy'] }[] = [];
   const sourceSlice = sliceSourceByOffsets(sourceMarkdown, citation);
   if (sourceSlice) {
     const visible = markdownToVisibleText(editor, sourceSlice);
@@ -75,13 +75,13 @@ export function sourceCitationWindow(source: string, citation: CitationLocation)
   const needle = citation.snippet.trim();
   let start = -1;
   let length = needle.length;
-  if (slice && (!needle || slice === needle)) {
-    start = citation.startOffset!;
+  if (slice && typeof citation.startOffset === 'number' && (!needle || slice === needle)) {
+    start = citation.startOffset;
     length = slice.length;
   } else if (needle) {
     const local = slice?.indexOf(needle) ?? -1;
-    if (slice && local >= 0 && local === slice.lastIndexOf(needle)) {
-      start = citation.startOffset! + local;
+    if (slice && typeof citation.startOffset === 'number' && local >= 0 && local === slice.lastIndexOf(needle)) {
+      start = citation.startOffset + local;
     } else {
       start = source.indexOf(needle);
       if (start >= 0 && start !== source.lastIndexOf(needle)) return { status: 'ambiguous' as const };
@@ -149,7 +149,7 @@ function flattenSegments(segments: CitationTextSegment[]) {
       lastWasWhitespace = true;
     }
     for (let index = 0; index < segment.text.length; index += 1) {
-      const char = segment.text[index]!;
+      const char = segment.text.charAt(index);
       if (/\s/u.test(char)) {
         if (!lastWasWhitespace) {
           text += ' ';
@@ -198,7 +198,7 @@ function candidateFragments(value: string): string[] {
 }
 
 function dedupeCandidates(
-  candidates: Array<{ text: string; strategy: CitationTextRange['strategy'] }>,
+  candidates: { text: string; strategy: CitationTextRange['strategy'] }[],
 ) {
   const seen = new Set<string>();
   return candidates.filter((candidate) => {
