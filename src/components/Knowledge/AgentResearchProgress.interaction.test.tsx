@@ -18,6 +18,41 @@ afterEach(async () => {
   element.remove();
 });
 describe('research panel interactions', () => {
+  it('refreshes the same version on a new progress signal and ignores stale authorized results', async () => {
+    const summary = { seq: 1, candidate_version: 1, deliverable: true, completeness: 'complete' as const, challenge_count: 1 };
+    const render = (seq: number) => act(async () => root.render(
+      <AgentResearchProgress runId="run" summary={{ ...summary, seq }} />,
+    ));
+    let finish!: (data: unknown) => void;
+    const pending = new Promise(resolve => { finish = resolve; });
+    api.getAgentResearch.mockReturnValueOnce(pending).mockResolvedValueOnce({
+      coverage: { ...summary, items: [], challenges: [{
+        question_id: 'q', claim: '优先选择甲', check: '是否适用于跨区？', suggestion: 'research',
+        outcome: { status: 'resolved', reason: '已补充部署条件', candidate_version: 1,
+          revised_claim: '同区部署优先选择甲', evidence_ids: ['e2'] },
+      }] }, notes: [], next_offset: null,
+    });
+    await render(1);
+    expect(element.textContent).toContain('1 项初稿质疑');
+    expect(api.getAgentResearch).not.toHaveBeenCalled();
+    await act(async () => {
+      const details = element.querySelector('details')!;
+      details.open = true;
+      details.dispatchEvent(new Event('toggle'));
+    });
+    await render(2);
+    expect(element.textContent).toContain('已解决');
+    expect(element.textContent).toContain('同区部署优先选择甲');
+    expect(element.textContent).toContain('[e2]');
+    api.getAgentResearch.mockRejectedValueOnce({ response: { status: 403 } });
+    await render(3);
+    await act(async () => { finish({ notes: [], coverage: { ...summary, items: [], challenges: [
+      { question_id: 'old', claim: '已过期的原文', suggestion: 'observe' },
+    ] } }); });
+    expect(element.textContent).not.toContain('已过期的原文');
+    expect(element.textContent).not.toContain('同区部署优先选择甲');
+    expect(element.querySelector('[role=alert]')).toBeTruthy();
+  });
   it('loads on expansion, pages notes and locates an exact candidate excerpt', async () => {
     const coverage = {
       candidate_version: 1,

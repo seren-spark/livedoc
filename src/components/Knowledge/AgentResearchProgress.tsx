@@ -3,6 +3,7 @@ import {
   getAgentResearch,
   type ResearchBrief,
   type ResearchCoverage,
+  type ResearchCoverageSummary,
   type ResearchNote,
   type ResearchDetails,
 } from '@/api/agent-research';
@@ -34,6 +35,10 @@ const labels = {
   missing: '缺少资料或内容',
   conflicted: '存在冲突',
 };
+const outcomes = {
+  pending: '等待核验', researching: '已安排补查', reviewing: '正在复核',
+  resolved: '已解决', dismissed: '已驳回质疑', inconclusive: '证据不足', skipped: '未执行',
+};
 const reportFormats: Record<NonNullable<ResearchBrief['report_format']>, string> = {
   comparison: '对比报告',
   overview: '调研综述',
@@ -44,6 +49,7 @@ export default function AgentResearchProgress({
   runId,
   brief: suppliedBrief,
   coverage: suppliedCoverage,
+  summary,
   progress,
   result,
   sections,
@@ -53,6 +59,7 @@ export default function AgentResearchProgress({
   runId: string;
   brief?: ResearchBrief;
   coverage?: ResearchCoverage;
+  summary?: ResearchCoverageSummary;
   progress?: Record<string, ResearchProgress>;
   result?: AgentResult;
   sections?: Record<string, { title: string; status: string }>;
@@ -70,25 +77,8 @@ export default function AgentResearchProgress({
   const [located, setLocated] = useState('');
   const generation = useRef(0);
   useEffect(() => {
-    setPending(false);
-    setError('');
-    setCosts(undefined);
-    setNotes([]);
-    setLocated('');
-    setNext(null);
-  }, [runId]);
-  useEffect(() => {
     setBrief(suppliedBrief);
   }, [runId, suppliedBrief]);
-  useEffect(() => {
-    setCoverage(suppliedCoverage);
-  }, [runId, suppliedCoverage]);
-  useEffect(
-    () => () => {
-      generation.current++;
-    },
-    [runId],
-  );
   const load = async (offset = 0) => {
     const current = ++generation.current;
     setPending(true);
@@ -108,7 +98,7 @@ export default function AgentResearchProgress({
         ? error.response as { status?: number; data?: { message?: unknown } } | undefined
         : undefined;
       if (current !== generation.current) return;
-      if ([401, 403, 404, 409, 410].includes(response?.status ?? 0)) {
+      if (!offset || [401, 403, 404, 409, 410].includes(response?.status ?? 0)) {
         setNotes([]);
         setNext(null);
         setLocated('');
@@ -123,8 +113,18 @@ export default function AgentResearchProgress({
     }
   };
   useEffect(() => {
+    // A second decision may arrive for the same candidate. Only the authorized API supplies details.
+    setCoverage(suppliedCoverage);
+    setNotes([]);
+    setLocated('');
+    setNext(null);
+    setPending(false);
+    setError('');
+    setCosts(undefined);
     if (open) void load();
-  }, [runId, suppliedCoverage, open]);
+    return () => { generation.current++; };
+  }, [runId, suppliedCoverage, summary?.seq, open]);
+  const overview = coverage ?? summary;
   const locate = (item: ResearchCoverage['items'][number]) => {
     const location = item.locations[0];
     const text =
@@ -147,13 +147,14 @@ export default function AgentResearchProgress({
       <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
         <summary>
           研究写作
-          {coverage
-            ? coverage.deliverable
-              ? coverage.completeness === 'complete'
+          {overview
+            ? overview.deliverable
+              ? overview.completeness === 'complete'
                 ? ' · 要求已覆盖'
                 : ' · 部分满足，含资料缺口'
               : ' · 正在处理缺项'
             : ' · 收集与核对资料'}
+          {!open && !!summary?.challenge_count && ` · ${summary.challenge_count} 项初稿质疑`}
         </summary>
         {coverage?.gain && <p>上轮 {coverage.gain.previous_gaps} 项缺口，本轮解决 {coverage.gain.resolved.length} 项，当前剩余 {coverage.gain.remaining.length} 项。</p>}
         {!!coverage?.comparison?.length && <details>
@@ -166,12 +167,19 @@ export default function AgentResearchProgress({
           <summary>初稿反证审查 · {coverage.challenges.length} 项质疑</summary>
           {coverage.challenges.length === 0 && <p>本轮没有可展示的质疑。</p>}
           {coverage.challenges.map(item => <div key={item.question_id}>
-            <strong>{{ research: '建议补查', repair: '建议复核原文并修订', observe: '仅记录' }[item.suggestion]}</strong>
+            <strong>{item.outcome ? outcomes[item.outcome.status]
+              : { research: '建议补查', repair: '建议复核原文并修订', observe: '仅记录' }[item.suggestion]}</strong>
             <p>初稿原句「{item.claim}」</p>
             <p>待核实问题：{item.check}</p>
             {item.source
               ? <p>相关原文 [{item.source.id}]「{item.source.quote}」</p>
               : <p>提出质疑时尚无反证，不能据此推翻结论。</p>}
+            {item.outcome && <>
+              <p>候选版本 {item.outcome.candidate_version} · {item.outcome.reason}</p>
+              {item.outcome.revised_claim && <p>复核后的原句「{item.outcome.revised_claim}」</p>}
+              {!!item.outcome.evidence_ids?.length && <p>复核依据 · {item.outcome.evidence_ids.map(id =>
+                citations?.find(c => c.id === id)?.title ?? `[${id}]`).join('、')}</p>}
+            </>}
           </div>)}
         </details>}
         {!!costs?.length && <details><summary>各节点模型用量</summary>

@@ -1,5 +1,5 @@
 import { type ResearchProgress } from './AgentResearchProgress';
-import type { ResearchBrief, ResearchCoverage } from '@/api/agent-research';
+import type { ResearchBrief, ResearchCoverageSummary } from '@/api/agent-research';
 import { updateAgentActivity, type AgentActivity } from './agent-activity';
 import { type WritingSkillSummary } from '@/api/agent-skills';
 import { type GraphRun } from '@/api/document-agent-graph';
@@ -32,7 +32,7 @@ export interface Turn {
   verification?: AgentVerification;
   researchEnabled?: boolean;
   researchBrief?: ResearchBrief;
-  researchCoverage?: ResearchCoverage;
+  researchCoverage?: ResearchCoverageSummary;
   researchProgress?: Record<string, ResearchProgress>;
   researchSections?: Record<string, { title: string; status: string }>;
   replanning?: AgentReplanning;
@@ -153,7 +153,13 @@ export function reduceAgentTurn(turn: Turn, event: AgentEvent): Turn {
       return {
         ...next,
         researchEnabled: true,
-        researchCoverage: d as unknown as ResearchCoverage,
+        researchCoverage: {
+          seq: d.seq,
+          candidate_version: d.candidate_version,
+          deliverable: d.deliverable,
+          completeness: d.completeness,
+          challenge_count: d.challenge_count ?? d.challenges?.length ?? 0,
+        },
       };
     case 'research_progress':
       return {

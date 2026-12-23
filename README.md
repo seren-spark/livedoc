@@ -74,7 +74,7 @@ LiveDoc 是面向个人知识管理与创作的智能文档工作台，支持资
 
 在 Graph v2 中选择「研究型写作」。如果触发补查，展开时间线可以看到补查原因、搜索次数、是否找到新证据及停止原因。启用定向补查后，还可以逐项查看对应的必答问题。[进度卡与补查时间线验收记录](https://github.com/seren-spark/livedoc_server_nest/blob/main/docs/research-supplement-visibility-change.md)
 
-选择「技术方案对比报告」后，可在「研究写作」中展开「初稿反证审查」，查看被质疑的原句、待核实问题、相关原文与处理建议。审查会在已有授权与预算内请求补查或修订，也允许仅记录质疑。此功能复用覆盖审查，真实模型效果尚待验证。[实现与受控验收](https://github.com/seren-spark/livedoc_server_nest/blob/main/docs/technical-comparison-demo.md#初稿反证审查)
+选择「技术方案对比报告」后，展开「研究写作」中的「初稿反证审查」，可按当前权限查看初稿原句、待核实问题与原文。新任务还会显示质疑是否已解决、已驳回、证据不足或未执行，附处理原因和候选版本。有复核依据时可对照最终原句与来源。旧任务保留原有建议。[实现与受控验收](https://github.com/seren-spark/livedoc_server_nest/blob/main/docs/technical-comparison-demo.md#初稿反证审查)
 
 修改基于发送时的正文快照，手动改动目标内容会触发冲突提示。刷新后可恢复最近结果，采纳前会重查正文、资料权限与版本。默认路径不续跑未完成任务；启用可恢复任务后的行为见[执行状态、取消与预算](#7-执行状态取消与预算)。
 

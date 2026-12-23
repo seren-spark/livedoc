@@ -4,6 +4,11 @@ import AgentVerificationProgress from './AgentVerificationProgress';
 import type { AgentVerification } from '@/api/document-agent.types';
 
 describe('agent verification progress', () => {
+  it('can show a count without receiving the underlying claims', () => {
+    const html = renderToStaticMarkup(<AgentVerificationProgress steps={{}}
+      verification={{ status: 'repairing', candidate_version: 1, issue_count: 2 }} />);
+    expect(html).toContain('本轮有 2 项事实需要核实。');
+  });
   it.each<[AgentVerification['status'], string]>([
     ['checking', '正在核验证据'],
     ['repairing', '正在修正核验问题'],

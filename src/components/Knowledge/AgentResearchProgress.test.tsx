@@ -2,6 +2,18 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import AgentResearchProgress from './AgentResearchProgress';
 describe('research writing progress', () => {
+  it.each([
+    ['dismissed', '已驳回质疑'], ['skipped', '未执行'], ['inconclusive', '证据不足'],
+    ['reviewing', '正在复核'], ['researching', '已安排补查'], ['pending', '等待核验'],
+  ] as const)('renders challenge outcome %s', (status, label) => {
+    const html = renderToStaticMarkup(<AgentResearchProgress runId="run" coverage={{
+      candidate_version: 1, deliverable: true, completeness: 'complete', items: [],
+      challenges: [{ question_id: 'q', claim: '建议选择甲', check: '是否可跨区？', source: null, suggestion: 'observe',
+        outcome: { status, reason: '<script>受限</script>', candidate_version: 1 } }],
+    }} />);
+    expect(html).toContain(label);
+    expect(html).not.toContain('<script>');
+  });
   it('separates partially satisfied requirements from fact verification and adoption', () => {
     const html = renderToStaticMarkup(
       <AgentResearchProgress

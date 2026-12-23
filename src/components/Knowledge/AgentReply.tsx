@@ -138,7 +138,7 @@ export function AgentReply({
           <AgentResearchProgress
             runId={turn.runId}
             brief={turn.researchBrief}
-            coverage={turn.researchCoverage}
+            summary={turn.researchCoverage}
             progress={turn.researchProgress}
             result={turn.result}
             sections={turn.researchSections}

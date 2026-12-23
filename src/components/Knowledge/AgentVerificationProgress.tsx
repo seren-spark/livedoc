@@ -35,6 +35,9 @@ export default function AgentVerificationProgress({
             <small>候选版本 {verification.candidate_version}</small>
           </div>
           {verification.message && <p>{verification.message}</p>}
+          {!!verification.issue_count && !verification.issues?.length && (
+            <p>本轮有 {verification.issue_count} 项事实需要核实。</p>
+          )}
           {!!verification.issues?.length && (
             <ul>
               {verification.issues.map((issue, index) => (

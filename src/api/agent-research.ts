@@ -10,6 +10,13 @@ export interface ResearchBrief {
   questions: { id: string; text: string; section_ids: string[] }[];
   sections: { id: string; title: string; question_ids: string[] }[];
 }
+export interface ResearchCoverageSummary {
+  seq: number;
+  candidate_version: number;
+  deliverable: boolean;
+  completeness: 'complete' | 'partial';
+  challenge_count: number;
+}
 export interface ResearchCoverage {
   challenges?: {
     question_id: string;
@@ -17,6 +24,13 @@ export interface ResearchCoverage {
     check: string;
     source: { id: string; quote: string } | null;
     suggestion: 'research' | 'repair' | 'observe';
+    outcome?: {
+      status: 'pending' | 'researching' | 'reviewing' | 'resolved' | 'dismissed' | 'inconclusive' | 'skipped';
+      reason: string;
+      candidate_version: number;
+      revised_claim?: string;
+      evidence_ids?: string[];
+    };
   }[];
   gain?: { previous_gaps: number; resolved: string[]; remaining: string[] };
   comparison?: { option: string; dimension: string; state: 'cited' | 'uncited' | 'missing' | 'conflict' | 'insufficient' }[];

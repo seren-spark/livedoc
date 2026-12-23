@@ -94,6 +94,7 @@ export interface AgentEvent {
   data: { run_id: string; seq: number; [key: string]: any };
 }
 export interface AgentVerification {
+  issue_count?: number;
   status: 'checking' | 'repairing' | 'rechecking' | 'passed' | 'incomplete';
   candidate_version: number;
   issues?: { type: string; description: string }[];

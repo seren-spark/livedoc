@@ -22,6 +22,16 @@ function event(
 }
 
 describe('agent turn event replay', () => {
+  it('keeps only summary fields even when an older server replays detailed coverage', () => {
+    const next = reduceAgentTurn(initial, event('research_coverage', {
+      candidate_version: 1, deliverable: true, completeness: 'complete',
+      challenges: [{ claim: '私密原句' }], recovery: { instruction: '私密指令' }, items: [{ reason: '私密资料' }],
+    }, 7));
+    expect(next.researchCoverage).toEqual({
+      seq: 7, candidate_version: 1, deliverable: true, completeness: 'complete', challenge_count: 1,
+    });
+    expect(JSON.stringify(next)).not.toContain('私密');
+  });
   it('replaying the same stream from the same initial state is deterministic', () => {
     const events = [
       event('model_progress', {
