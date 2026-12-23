@@ -56,7 +56,7 @@ export function updateAgentActivity(rows: AgentActivity[], event: AgentEvent, to
         status: event.event === 'tool_start' ? 'running' : data.status === 'success' ? 'done' : 'failed' };
       break;
     case 'research_section':
-      next = { id: `section:${data.section_id}`, label: `撰写章节 · ${data.title}`,
+      next = { id: `section:${data.section_id}`, label: `${data.reused ? '复用章节' : '撰写章节'} · ${data.title}`,
         status: data.status === 'writing' ? 'running' : data.status };
       break;
     case 'research_supplement':

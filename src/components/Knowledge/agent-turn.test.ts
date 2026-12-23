@@ -164,14 +164,16 @@ describe('agent turn event replay', () => {
         { section_id: 'first', title: '概述', status: 'writing' },
         3,
       ),
-      event('verification', { status: 'passed' }, 4),
+      event('research_section', { section_id: 'first', title: '概述', status: 'done', reused: true }, 4),
+      event('verification', { status: 'passed' }, 5),
     ].reduce(reduceAgentTurn, initial);
     expect(turn).toMatchObject({
       researchEnabled: true,
       researchProgress: { a: { searches: 1 }, b: { searches: 2 } },
-      researchSections: { first: { title: '概述' } },
+      researchSections: { first: { title: '概述', status: 'done', reused: true } },
       verification: { status: 'passed' },
     });
+    expect(turn.activity).toContainEqual(expect.objectContaining({ id: 'section:first', label: '复用章节 · 概述' }));
   });
 
   it('removes the candidate on failure so it cannot be adopted', () => {

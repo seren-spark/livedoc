@@ -2,6 +2,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import AgentResearchProgress from './AgentResearchProgress';
 describe('research writing progress', () => {
+  it('orders parallel chapter events by the outline and identifies reuse', () => {
+    const html = renderToStaticMarkup(<AgentResearchProgress runId="run" brief={{
+      goal: '研究', audience: '', deliverable: '报告', constraints: [], unknowns: [], preferred_sources: [], questions: [],
+      sections: [{ id: 'a', title: '背景', question_ids: [] }, { id: 'b', title: '结论', question_ids: [] }],
+    }} sections={{ b: { title: '结论', status: 'done' }, a: { title: '背景', status: 'done', reused: true } }} />);
+    expect(html).toContain('已复用');
+    expect(html.indexOf('背景')).toBeLessThan(html.indexOf('结论'));
+  });
   it.each([
     ['dismissed', '已驳回质疑'], ['skipped', '未执行'], ['inconclusive', '证据不足'],
     ['reviewing', '正在复核'], ['researching', '已安排补查'], ['pending', '等待核验'],

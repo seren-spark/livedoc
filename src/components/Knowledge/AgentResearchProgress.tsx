@@ -62,7 +62,7 @@ export default function AgentResearchProgress({
   summary?: ResearchCoverageSummary;
   progress?: Record<string, ResearchProgress>;
   result?: AgentResult;
-  sections?: Record<string, { title: string; status: string }>;
+  sections?: Record<string, { title: string; status: string; reused?: boolean }>;
   taskLabels?: Record<string, string>;
   citations?: AgentCitation[];
 }) {
@@ -125,6 +125,10 @@ export default function AgentResearchProgress({
     return () => { generation.current++; };
   }, [runId, suppliedCoverage, summary?.seq, open]);
   const overview = coverage ?? summary;
+  const order = new Map(brief?.sections.map((section, index) => [section.id, index]));
+  const orderedSections = Object.entries(sections ?? {}).sort(
+    ([a], [b]) => (order.get(a) ?? order.size) - (order.get(b) ?? order.size),
+  );
   const locate = (item: ResearchCoverage['items'][number]) => {
     const location = item.locations[0];
     const text =
@@ -222,12 +226,12 @@ export default function AgentResearchProgress({
             )}
           </ul>
         )}
-        {!!Object.keys(sections ?? {}).length && (
+        {!!orderedSections.length && (
           <ol aria-label="章节写作进度">
-            {Object.entries(sections ?? {}).map(([id, section]) => (
+            {orderedSections.map(([id, section]) => (
               <li key={id}>
                 {section.title} ·{' '}
-                {section.status === 'done' ? '已生成' : '正在写作'}
+                {section.reused ? '已复用' : section.status === 'done' ? '已生成' : '正在写作'}
               </li>
             ))}
           </ol>

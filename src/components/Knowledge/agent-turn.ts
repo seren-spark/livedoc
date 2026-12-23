@@ -34,7 +34,7 @@ export interface Turn {
   researchBrief?: ResearchBrief;
   researchCoverage?: ResearchCoverageSummary;
   researchProgress?: Record<string, ResearchProgress>;
-  researchSections?: Record<string, { title: string; status: string }>;
+  researchSections?: Record<string, { title: string; status: string; reused?: boolean }>;
   replanning?: AgentReplanning;
   skillSuggestions?: WritingSkillSummary[];
   createdId?: string;
@@ -176,7 +176,7 @@ export function reduceAgentTurn(turn: Turn, event: AgentEvent): Turn {
         researchEnabled: true,
         researchSections: {
           ...turn.researchSections,
-          [d.section_id]: { title: d.title, status: d.status },
+          [d.section_id]: { title: d.title, status: d.status, reused: d.reused === true },
         },
       };
     case 'skill_suggestions':
