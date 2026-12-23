@@ -162,6 +162,18 @@ export default function AgentResearchProgress({
             {cell.option} · {cell.dimension} · {{ cited: '已标引用', uncited: '引用缺失', missing: '未填写', conflict: '来源冲突', insufficient: '资料不足' }[cell.state]}
           </div>)}
         </details>}
+        {coverage?.challenges && <details>
+          <summary>初稿反证审查 · {coverage.challenges.length} 项质疑</summary>
+          {coverage.challenges.length === 0 && <p>本轮没有可展示的质疑。</p>}
+          {coverage.challenges.map(item => <div key={item.question_id}>
+            <strong>{{ research: '建议补查', repair: '建议复核原文并修订', observe: '仅记录' }[item.suggestion]}</strong>
+            <p>初稿原句「{item.claim}」</p>
+            <p>待核实问题：{item.check}</p>
+            {item.source
+              ? <p>相关原文 [{item.source.id}]「{item.source.quote}」</p>
+              : <p>提出质疑时尚无反证，不能据此推翻结论。</p>}
+          </div>)}
+        </details>}
         {!!costs?.length && <details><summary>各节点模型用量</summary>
           {costs.map(row => <div key={row.node}>{nodeLabels[row.node] ?? row.node} · {row.requests} 次请求 · {row.tokens} 已知 Token · {row.ms} ms
             {row.unknown > 0 && ` · ${row.unknown} 次用量未知`}{row.failures > 0 && ` · ${row.failures} 次失败`}</div>)}

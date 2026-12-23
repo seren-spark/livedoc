@@ -11,6 +11,13 @@ export interface ResearchBrief {
   sections: { id: string; title: string; question_ids: string[] }[];
 }
 export interface ResearchCoverage {
+  challenges?: {
+    question_id: string;
+    claim: string;
+    check: string;
+    source: { id: string; quote: string } | null;
+    suggestion: 'research' | 'repair' | 'observe';
+  }[];
   gain?: { previous_gaps: number; resolved: string[]; remaining: string[] };
   comparison?: { option: string; dimension: string; state: 'cited' | 'uncited' | 'missing' | 'conflict' | 'insufficient' }[];
   candidate_version: number;

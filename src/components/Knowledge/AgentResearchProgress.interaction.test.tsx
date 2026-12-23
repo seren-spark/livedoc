@@ -23,6 +23,10 @@ describe('research panel interactions', () => {
       candidate_version: 1,
       gain: { previous_gaps: 2, resolved: ['q1'], remaining: ['q2'] },
       comparison: [{ option: 'Atlas', dimension: '延迟', state: 'conflict' }],
+      challenges: [
+        { question_id: 'q1', claim: '默认选 Atlas', check: '跨区是否仍有优势？', source: null, suggestion: 'research' },
+        { question_id: 'q2', claim: '全场景更快', check: '测试覆盖哪些区域？', source: { id: 'e1', quote: '仅测同一区域' }, suggestion: 'repair' },
+      ],
       deliverable: true,
       completeness: 'complete',
       items: [
@@ -87,6 +91,11 @@ describe('research panel interactions', () => {
     expect(element.textContent).toContain('第一份明细');
     expect(element.textContent).toContain('本轮解决 1 项');
     expect(element.textContent).toContain('Atlas · 延迟 · 来源冲突');
+    expect(element.textContent).toContain('初稿反证审查 · 2 项质疑');
+    expect(element.textContent).toContain('建议补查');
+    expect(element.textContent).toContain('跨区是否仍有优势？');
+    expect(element.textContent).toContain('提出质疑时尚无反证');
+    expect(element.textContent).toContain('相关原文 [e1]「仅测同一区域」');
     expect(element.textContent).toContain('65 已知 Token');
     expect(element.textContent).toContain('1 次用量未知');
     const click = async (text: string) =>
