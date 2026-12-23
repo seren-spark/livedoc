@@ -68,7 +68,9 @@ it('shows verified updates without requiring attachments, protects unsaved edits
     citations: [{ id: 'r1', kind: 'document', doc_id: 'notes', title: '演练记录', version: 2, snippet: '24小时' }],
   };
   const pending = { target_id: 'window', section: candidate.section, question: candidate.question, state: 'ready' as const, candidate };
-  const report = { document_version: 3, gaps: [], tracked: 2, updates: [pending, {
+  const report = { document_version: 3, gaps: [], tracked: 3, updates: [pending, {
+    target_id: 'waiting', section: '范围', question: '范围', state: 'checking' as const, retry_attempt: 2,
+  }, {
     target_id: 'other', section: '案例', question: '历史案例', state: 'unavailable' as const,
   }] };
   vi.mocked(getSavedReportGaps).mockResolvedValueOnce(report).mockResolvedValue({ ...report, updates: [] });
@@ -84,6 +86,7 @@ it('shows verified updates without requiring attachments, protects unsaved edits
     await act(async () => root.render(<SavedResearchRevision docId="report" version={3}
       sources={[]} disabled onAdopt={adopt} />));
     expect(host.textContent).toContain('来源已删除或无法访问');
+    expect(host.textContent).toContain('等待第 2 次自动重试');
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     await act(async () => button('查看修订')!.click());
     expect(host.textContent).toContain('v1 → v2');

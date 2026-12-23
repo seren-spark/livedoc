@@ -12,6 +12,7 @@ import type { AgentResult, AgentCitation } from '@/api/document-agent.types';
 export interface ResearchProgress {
   task_id?: string;
   searches: number;
+  search_limit?: number;
   stop_reason?: string;
   question_id?: string;
 }
@@ -23,6 +24,7 @@ const nodeLabels: Record<string, string> = {
 const stops: Record<string, string> = {
   user_stop: '用户已停止新增检索',
   budget: '为写作和核验保留预算',
+  time_budget: '为写作和核验预留时间',
   search_limit: '达到本步骤搜索上限',
   no_new_evidence: '连续两次没有新增证据',
   repeated_query: '停止重复查询',
@@ -215,10 +217,10 @@ export default function AgentResearchProgress({
           <ul>
             {Object.entries(progress ?? {}).map(
               ([id, item]) =>
-                item.searches > 0 && (
+                (item.searches > 0 || item.search_limit === 0 || item.stop_reason === 'time_budget') && (
                   <li key={id}>
-                    {taskLabels?.[id] ?? '研究资料'}：已搜索 {item.searches}/3
-                    次
+                    {taskLabels?.[id] ?? '研究资料'}：{item.search_limit === 0
+                      ? '未安排新增检索' : `已搜索 ${item.searches}/${item.search_limit ?? 3} 次`}
                     {item.stop_reason &&
                       `，${stops[item.stop_reason] ?? item.stop_reason}`}
                   </li>

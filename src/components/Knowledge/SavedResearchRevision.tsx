@@ -111,7 +111,8 @@ export default function SavedResearchRevision({ docId, version, sources, disable
             {report.updates?.map(item => (
               <li key={item.target_id}>
                 <strong>{item.section} · {item.question}</strong>
-                <p role="status">{updateLabels[item.state]}</p>
+                <p role="status">{item.state === 'checking' && item.retry_attempt
+                  ? `核验暂未完成，等待第 ${item.retry_attempt} 次自动重试` : updateLabels[item.state]}</p>
                 {item.claim_count !== undefined && <p>资料版本变化涉及 {item.affected_count} / {item.claim_count} 条已关联结论。</p>}
                 {item.candidate && <Button size="small" disabled={running || Boolean(candidate) || report.document_version !== version}
                   onClick={() => { setError(''); setCandidate(item.candidate); }}>查看修订</Button>}

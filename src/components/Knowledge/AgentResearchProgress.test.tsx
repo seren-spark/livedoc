@@ -2,6 +2,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import AgentResearchProgress from './AgentResearchProgress';
 describe('research writing progress', () => {
+  it('shows actual search allowances, zero allocation and the time reserve', () => {
+    const html = renderToStaticMarkup(<AgentResearchProgress runId="run" progress={{
+      a: { searches: 1, search_limit: 2 }, b: { searches: 0, search_limit: 0, stop_reason: 'time_budget' },
+    }} />);
+    expect(html).toContain('已搜索 1/2 次');
+    expect(html).toContain('未安排新增检索');
+    expect(html).toContain('为写作和核验预留时间');
+  });
   it('orders parallel chapter events by the outline and identifies reuse', () => {
     const html = renderToStaticMarkup(<AgentResearchProgress runId="run" brief={{
       goal: '研究', audience: '', deliverable: '报告', constraints: [], unknowns: [], preferred_sources: [], questions: [],

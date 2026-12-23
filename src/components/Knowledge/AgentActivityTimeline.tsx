@@ -12,6 +12,7 @@ const reasons: Record<string, string> = {
   round_limit: '已达到补查或纠错上限',
   no_sources: '没有可继续查询的资料范围',
   no_new_evidence: '没有找到新原文证据',
+  time_budget: '为写作和核验预留时间',
   new_evidence: '已找到新原文证据',
   repeated_query: '搜索词重复',
   search_limit: '已达到本轮搜索次数上限',

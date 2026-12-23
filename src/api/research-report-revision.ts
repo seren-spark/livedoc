@@ -5,6 +5,7 @@ export interface ReportUpdate {
   target_id: string;
   claim_count?: number;
   affected_count?: number;
+  retry_attempt?: number;
   section: string;
   question: string;
   state: 'ready' | 'checking' | 'review' | 'unavailable' | 'expired' | 'failed' | 'paused';
