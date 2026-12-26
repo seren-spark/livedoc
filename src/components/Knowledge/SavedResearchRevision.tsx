@@ -1,4 +1,5 @@
-import { Alert, Button, Modal, Space } from 'antd';
+import { Alert, Button, Modal, Space, Switch } from 'antd';
+import { ignoreReportException, setReportDiscovery } from '@/api/research-report-revision';
 import { isAxiosError } from 'axios';
 import { useEffect, useState } from 'react';
 import { dismissReportUpdate, retryReportCheck, getSavedReportGaps, proposeResearchRevision, type ResearchRevision, type SavedReportGaps } from '@/api/research-report-revision';
@@ -106,11 +107,27 @@ export default function SavedResearchRevision({ docId, version, sources, disable
         {!!report.tracked && <>
           <h3>资料变更</h3>
           <p>已关联 {report.tracked} 个段落。仅在你采纳后修改正文。</p>
+          {(report.watch_enabled || report.discovery_enabled) && <>
+            <label>发现新增反例 <Switch size="small" aria-label="发现新增反例"
+              checked={!!report.discovery_enabled} disabled={disabled || running || !!candidate}
+              onChange={enabled => void update(() => setReportDiscovery(docId, enabled))} /></label>
+            <p>开启后，后台会检查你在同一空间新增或更新的私有知识文档。相关摘录会交给模型核验，可能产生调用费用。关闭会撤销尚未采纳的跨文档反例候选。</p>
+          </>}
           {report.document_version !== version && <Alert type="warning" message="报告版本已变化，请刷新后再核对。" />}
           <ul>
             {report.updates?.map(item => (
               <li key={item.target_id}>
                 <strong>{item.section} · {item.question}</strong>
+                {item.possible_exception && <p>新增资料可能改变这条结论的适用条件。</p>}
+                {item.exception_quote && <details>
+                  <summary>查看疑似反例 · {item.exception_title}</summary>
+                  <blockquote>{item.exception_quote}</blockquote>
+                </details>}
+                {item.ignore_token && ['review', 'failed', 'unavailable'].includes(item.state) &&
+                  <Button size="small" disabled={running || disabled || Boolean(candidate)}
+                    onClick={() => void update(() => ignoreReportException(docId, item.target_id, item.ignore_token!))}>
+                    忽略本次反例
+                  </Button>}
                 <p role="status">{item.state === 'checking' && item.retry_attempt
                   ? `核验暂未完成，等待第 ${item.retry_attempt} 次自动重试` : updateLabels[item.state]}</p>
                 {item.claim_count !== undefined && <p>资料版本变化涉及 {item.affected_count} / {item.claim_count} 条已关联结论。</p>}
@@ -152,7 +169,7 @@ export default function SavedResearchRevision({ docId, version, sources, disable
           {error && <Alert type="warning" message={error} showIcon />}
           <p>{candidate.section} · {candidate.question}</p>
           {candidate.changes?.map((change, i) => (
-            <p key={i}>{change.title} · v{change.from} → v{change.to}</p>
+            <p key={i}>{change.title} · {change.from ? `v${change.from} → ` : '新增资料 '}v{change.to}</p>
           ))}
           <h4>原段落</h4><p>{candidate.before}</p>
           <h4>修订后</h4><p>{candidate.answer}</p>

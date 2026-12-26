@@ -2,6 +2,10 @@ import { ragClient, type TipTapDocument } from './rag';
 import type { AgentCitation } from './document-agent.types';
 
 export interface ReportUpdate {
+  possible_exception?: boolean;
+  ignore_token?: string;
+  exception_title?: string;
+  exception_quote?: string;
   target_id: string;
   claim_count?: number;
   affected_count?: number;
@@ -13,6 +17,8 @@ export interface ReportUpdate {
 }
 
 export interface SavedReportGaps {
+  discovery_enabled?: boolean;
+  watch_enabled?: boolean;
   tracked?: number;
   updates?: ReportUpdate[];
   document_version: number;
@@ -31,6 +37,14 @@ export interface ResearchRevision {
 }
 
 const reportPath = (id: string) => `/ai/research-reports/${encodeURIComponent(id)}`;
+
+export async function ignoreReportException(id: string, targetId: string, cursor: string) {
+  await ragClient.post(`${reportPath(id)}/targets/${encodeURIComponent(targetId)}/ignore`, { cursor });
+}
+
+export async function setReportDiscovery(id: string, enabled: boolean) {
+  await ragClient.put(`${reportPath(id)}/discovery`, { enabled });
+}
 
 export async function registerSavedResearchReport(id: string, runId: string) {
   await ragClient.put(reportPath(id), { run_id: runId });

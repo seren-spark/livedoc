@@ -4,14 +4,19 @@ import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { dismissReportUpdate, getSavedReportGaps, proposeResearchRevision, type ResearchRevision } from '@/api/research-report-revision';
 import SavedResearchRevision from './SavedResearchRevision';
+import { ignoreReportException, setReportDiscovery } from '@/api/research-report-revision';
 
 vi.mock('@/api/research-report-revision', () => ({
   getSavedReportGaps: vi.fn(),
+  ignoreReportException: vi.fn(),
+  setReportDiscovery: vi.fn(),
   dismissReportUpdate: vi.fn(),
   retryReportCheck: vi.fn(),
   proposeResearchRevision: vi.fn(),
 }));
 vi.mock('antd', () => ({
+  Switch: ({ checked, onChange }: { checked: boolean; onChange: (value: boolean) => void }) =>
+    <button role="switch" onClick={() => onChange(!checked)}>反例</button>,
   Alert: ({ message }: { message: string }) => <p role="alert">{message}</p>,
   Button: ({ children, disabled, loading, onClick }: { children: ReactNode; disabled?: boolean; loading?: boolean; onClick?: () => void }) =>
     <button disabled={disabled || loading} onClick={onClick}>{children}</button>,
@@ -19,6 +24,30 @@ vi.mock('antd', () => ({
     open ? <div role="dialog" aria-label={title}>{children}</div> : null,
   Space: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
+
+it('enables private discovery and lets the owner inspect and ignore a possible exception', async () => {
+  const report = { document_version: 1, gaps: [], tracked: 1, watch_enabled: true };
+  vi.mocked(getSavedReportGaps).mockResolvedValueOnce(report).mockResolvedValue({ ...report,
+    discovery_enabled: true, updates: [{ target_id: 't', state: 'review', question: '回滚', section: '规则',
+      ignore_token: 'token', possible_exception: true, exception_title: '附录', exception_quote: '禁止回滚。' }] });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const globals = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const previous = globals.IS_REACT_ACT_ENVIRONMENT;
+  globals.IS_REACT_ACT_ENVIRONMENT = true;
+  try {
+    await act(async () => root.render(<SavedResearchRevision docId="d" version={1}
+      sources={[]} disabled={false} onAdopt={vi.fn()} />));
+    await act(async () => host.querySelector<HTMLButtonElement>('[role=switch]')!.click());
+    expect(setReportDiscovery).toHaveBeenCalledWith('d', true);
+    expect(host.querySelector('blockquote')?.textContent).toBe('禁止回滚。');
+    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '忽略本次反例')!.click());
+    expect(ignoreReportException).toHaveBeenCalledWith('d', 't', 'token');
+  } finally {
+    await act(async () => root.unmount());
+    globals.IS_REACT_ACT_ENVIRONMENT = previous;
+  }
+});
 
 it('shows the gap, exact source and before/after without adopting until the user confirms', async () => {
   const candidate: ResearchRevision = {
