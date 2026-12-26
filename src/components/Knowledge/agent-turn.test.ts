@@ -22,6 +22,18 @@ function event(
 }
 
 describe('agent turn event replay', () => {
+  it('keeps worker and chapter dependencies in one ordered replay without raw bodies', () => {
+    const turn = [
+      event('research_brief', { brief: { sections: [{ id: 'b', depends_on: ['a'] }] } }, 1),
+      event('worker_progress', { node_id: 'primary', status: 'done', prompt: '内部提示' }, 2),
+      event('research_section', { section_id: 'a', status: 'done', reused: true }, 3),
+      event('research_section', { section_id: 'b', status: 'writing' }, 4),
+    ].reduce(reduceAgentTurn, initial);
+    expect(turn.replay?.map(row => [row.status, row.parents])).toEqual([
+      ['done', []], ['reused', ['primary']], ['running', ['section:a']],
+    ]);
+    expect(JSON.stringify(turn.replay)).not.toContain('内部提示');
+  });
   it('keeps only summary fields even when an older server replays detailed coverage', () => {
     const next = reduceAgentTurn(initial, event('research_coverage', {
       candidate_version: 1, deliverable: true, completeness: 'complete',

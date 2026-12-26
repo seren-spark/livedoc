@@ -13,6 +13,7 @@ import AgentPlanEditor from './AgentPlanEditor';
 import AgentAnswerFeedback from './AgentAnswerFeedback';
 import AgentVerificationProgress from './AgentVerificationProgress';
 import AgentActivityTimeline from './AgentActivityTimeline';
+import AgentReplay from './AgentReplay';
 import { AgentSkillSuggestions } from './AgentSkillPicker';
 import { type WritingSkillSummary } from '@/api/agent-skills';
 import { useNavigate } from 'react-router-dom';
@@ -128,6 +129,7 @@ export function AgentReply({
           turn.researchBrief?.questions.map((q) => [q.id, q.text]) ?? [],
         )}
       >
+        {!!turn.replay?.length && <AgentReplay key={turn.runId} history={turn.replay} status={turn.status} />}
         <AgentVerificationProgress
           verification={turn.verification}
           replanning={turn.replanning}

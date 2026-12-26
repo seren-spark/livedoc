@@ -1,3 +1,4 @@
+import { recordFrame, type Frame } from './agent-replay';
 import { type ResearchProgress } from './AgentResearchProgress';
 import type { ResearchBrief, ResearchCoverageSummary } from '@/api/agent-research';
 import { updateAgentActivity, type AgentActivity } from './agent-activity';
@@ -24,6 +25,7 @@ export interface Turn {
   connection?: string;
   steps: Record<string, { description: string; status: string }>;
   activity?: AgentActivity[];
+  replay?: Frame[];
   preview: string;
   result?: AgentResult;
   citations: AgentCitation[];
@@ -71,6 +73,7 @@ export function reduceAgentTurn(turn: Turn, event: AgentEvent): Turn {
     ...turn,
     runId: d.run_id,
     activity: updateAgentActivity(turn.activity ?? [], event, toolLabel),
+    replay: recordFrame(turn.replay, event, turn.researchBrief),
   };
   switch (event.event) {
     case 'graph_state': {
